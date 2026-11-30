@@ -2,13 +2,32 @@ import { progressKey, unitsWithWords, type Progress } from './data';
 import { isLang, type Lang } from './i18n';
 import { inTelegram, tg } from './tg';
 
+/** Ученик в списке учителя. */
+export interface StudentInfo {
+  id: string;
+  firstName: string;
+  lastName: string | null;
+  username: string | null;
+  wordsLearned: number;
+  mistakes: number;
+  lastSeenAt: string;
+}
+
+export interface LoadResult {
+  lang: Lang | null;
+  progress: Progress;
+  isTeacher: boolean;
+}
+
 /** Где хранятся язык и прогресс ученика. */
 export interface Backend {
   /** urlLang/urlLangAt — язык, выбранный в боте, и когда он выбран (секунды). */
-  load(urlLang: Lang | null, urlLangAt: number): Promise<{ lang: Lang | null; progress: Progress }>;
+  load(urlLang: Lang | null, urlLangAt: number): Promise<LoadResult>;
   setLang(lang: Lang): void;
   wordLearned(book: number, unit: number, word: string, mistakes: number): void;
   resetUnit(book: number, unit: number): void;
+  /** Только для учителя. */
+  loadStudents(): Promise<StudentInfo[]>;
 }
 
 function parseList(value: string | null): string[] {
@@ -51,6 +70,7 @@ function send(method: string, path: string, body?: unknown, attempt = 1) {
 interface MeResponse {
   lang: unknown;
   learned: { book: number; unit: number; word: string }[];
+  isTeacher?: boolean;
 }
 
 const serverBackend: Backend = {
@@ -61,11 +81,15 @@ const serverBackend: Backend = {
     for (const { book, unit, word } of data.learned) {
       (progress[progressKey(book, unit)] ??= []).push(word);
     }
-    return { lang: isLang(data.lang) ? data.lang : null, progress };
+    return { lang: isLang(data.lang) ? data.lang : null, progress, isTeacher: data.isTeacher === true };
   },
   setLang: (lang) => send('PATCH', '/api/me', { lang }),
   wordLearned: (book, unit, word, mistakes) => send('POST', '/api/progress', { book, unit, word, mistakes }),
   resetUnit: (book, unit) => send('DELETE', `/api/progress?book=${book}&unit=${unit}`),
+  async loadStudents() {
+    const data = (await call('GET', '/api/students')) as { students: StudentInfo[] };
+    return data.students;
+  },
 };
 
 // ---------- В обычном браузере (проверка на компьютере): память браузера ----------
@@ -86,6 +110,30 @@ function writeLocal(key: string, value: string) {
   }
 }
 
+// В браузере экран учителя можно посмотреть с выдуманными учениками: добавьте ?demo_teacher=1 к адресу.
+const demoTeacher = new URLSearchParams(window.location.search).has('demo_teacher');
+
+const DEMO_STUDENTS: StudentInfo[] = [
+  {
+    id: 'demo-1',
+    firstName: 'Aziza',
+    lastName: 'Karimova',
+    username: 'aziza_k',
+    wordsLearned: 20,
+    mistakes: 4,
+    lastSeenAt: new Date().toISOString(),
+  },
+  {
+    id: 'demo-2',
+    firstName: 'Timur',
+    lastName: null,
+    username: null,
+    wordsLearned: 7,
+    mistakes: 11,
+    lastSeenAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
+  },
+];
+
 const localBackend: Backend = {
   async load(urlLang) {
     if (urlLang) writeLocal('lang', urlLang);
@@ -95,7 +143,10 @@ const localBackend: Backend = {
       progress[key] = parseList(readLocal(key));
     }
     const lang = readLocal('lang');
-    return { lang: isLang(lang) ? lang : null, progress };
+    return { lang: isLang(lang) ? lang : null, progress, isTeacher: demoTeacher };
+  },
+  async loadStudents() {
+    return demoTeacher ? DEMO_STUDENTS : [];
   },
   setLang: (lang) => writeLocal('lang', lang),
   wordLearned(book, unit, word) {

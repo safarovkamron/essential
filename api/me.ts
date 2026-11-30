@@ -1,6 +1,7 @@
 import { db } from '../server/db.js';
 import { isLang, json, readJson, route } from '../server/http.js';
 import { upsertStudent } from '../server/students.js';
+import { isTeacher } from '../server/teachers.js';
 
 /**
  * Открытие приложения: регистрирует ученика и возвращает его язык и выученные слова.
@@ -30,7 +31,7 @@ export const GET = route(async (request, user) => {
     select book, unit, word from word_progress where telegram_id = ${user.id}
   `;
 
-  return json({ lang: student?.lang ?? null, learned });
+  return json({ lang: student?.lang ?? null, learned, isTeacher: isTeacher(user.id) });
 });
 
 /** Ученик выбрал язык в самом приложении. */

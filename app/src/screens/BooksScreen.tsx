@@ -6,11 +6,13 @@ interface Props {
   t: Strings;
   lang: Lang;
   progress: Progress;
+  isTeacher: boolean;
   onLang: (lang: Lang) => void;
   onOpen: (book: number) => void;
+  onStudents: () => void;
 }
 
-export default function BooksScreen({ t, lang, progress, onLang, onOpen }: Props) {
+export default function BooksScreen({ t, lang, progress, isTeacher, onLang, onOpen, onStudents }: Props) {
   return (
     <main className="page">
       <header className="top">
@@ -28,6 +30,13 @@ export default function BooksScreen({ t, lang, progress, onLang, onOpen }: Props
           ))}
         </div>
       </header>
+      {isTeacher && (
+        <button className="card teacher" onClick={onStudents}>
+          <span className="card-title">👩‍🏫 {t.students}</span>
+          <span className="card-sub">{t.studentsHint}</span>
+        </button>
+      )}
+
       <p className="hint">{t.chooseBook}</p>
 
       <div className="stack">

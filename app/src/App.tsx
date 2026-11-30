@@ -5,10 +5,12 @@ import { isLang, STRINGS, type Lang } from './i18n';
 import BooksScreen from './screens/BooksScreen';
 import LanguageScreen from './screens/LanguageScreen';
 import LessonScreen from './screens/LessonScreen';
+import StudentsScreen from './screens/StudentsScreen';
 import UnitsScreen from './screens/UnitsScreen';
 
 type Screen =
   | { name: 'books' }
+  | { name: 'students' }
   | { name: 'units'; book: number }
   | { name: 'lesson'; book: number; unit: number };
 
@@ -26,6 +28,7 @@ export default function App() {
   const [status, setStatus] = useState<Status>('loading');
   const [lang, setLang] = useState<Lang | null>(null);
   const [progress, setProgress] = useState<Progress>({});
+  const [isTeacher, setIsTeacher] = useState(false);
   const [screen, setScreen] = useState<Screen>({ name: 'books' });
 
   const loadAll = useCallback(async () => {
@@ -35,6 +38,7 @@ export default function App() {
       const data = await backend.load(fromUrl.lang, fromUrl.at);
       setLang(data.lang);
       setProgress(data.progress);
+      setIsTeacher(data.isTeacher);
       setStatus('ready');
     } catch (error) {
       console.error(error);
@@ -108,10 +112,14 @@ export default function App() {
           t={t}
           lang={lang}
           progress={progress}
+          isTeacher={isTeacher}
           onLang={chooseLang}
           onOpen={(book) => setScreen({ name: 'units', book })}
+          onStudents={() => setScreen({ name: 'students' })}
         />
       );
+    case 'students':
+      return <StudentsScreen t={t} onBack={() => setScreen({ name: 'books' })} />;
     case 'units':
       return (
         <UnitsScreen

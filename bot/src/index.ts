@@ -50,6 +50,13 @@ bot.command(['start', 'language'], async (ctx) => {
   await ctx.reply('Tilni tanlang · Выберите язык', { reply_markup: askLanguage });
 });
 
+// Номер ученика или учителя в Telegram. Учителю он нужен для настройки TEACHER_IDS на Vercel.
+bot.command('id', async (ctx) => {
+  if (!ctx.from) return;
+  const id = `<code>${ctx.from.id}</code>`;
+  await ctx.reply(`Sizning Telegram ID: ${id}\nВаш Telegram ID: ${id}`, { parse_mode: 'HTML' });
+});
+
 bot.callbackQuery(['lang:uz', 'lang:ru'], async (ctx) => {
   const lang: Lang = ctx.callbackQuery.data === 'lang:ru' ? 'ru' : 'uz';
   const t = TEXTS[lang];

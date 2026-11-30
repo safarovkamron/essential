@@ -231,6 +231,21 @@ h1 {
   color: var(--hint);
 }
 
+.card-sub .num {
+  color: var(--text);
+}
+
+.card.teacher {
+  margin-bottom: 8px;
+  border: 2px solid var(--accent);
+}
+
+.username {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--hint);
+}
+
 .bar {
   height: 8px;
   overflow: hidden;
