@@ -31,10 +31,14 @@ const TEXTS: Record<Lang, { chosen: string; pressButton: string; open: string; n
   },
 };
 
-/** Ссылка на приложение с выбранным языком, например https://.../?lang=uz */
+/**
+ * Ссылка на приложение с выбранным языком: https://.../?lang=uz&lang_at=<время выбора>.
+ * По времени приложение понимает, что новее: язык из бота или выбранный в самом приложении.
+ */
 function appUrl(base: string, lang: Lang): string {
   const url = new URL(base);
   url.searchParams.set('lang', lang);
+  url.searchParams.set('lang_at', String(Math.floor(Date.now() / 1000)));
   return url.toString();
 }
 

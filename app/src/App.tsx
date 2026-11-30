@@ -1,49 +1,50 @@
-import { useEffect, useMemo, useState } from 'react';
-import { getUnitWords, progressKey, unitsWithWords, type Progress } from './data';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { backend } from './backend';
+import { getUnitWords, progressKey, type Progress } from './data';
 import { isLang, STRINGS, type Lang } from './i18n';
 import BooksScreen from './screens/BooksScreen';
 import LanguageScreen from './screens/LanguageScreen';
 import LessonScreen from './screens/LessonScreen';
 import UnitsScreen from './screens/UnitsScreen';
-import { load, loadMany, save } from './storage';
 
 type Screen =
   | { name: 'books' }
   | { name: 'units'; book: number }
   | { name: 'lesson'; book: number; unit: number };
 
-function parseList(value: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
+type Status = 'loading' | 'ready' | 'error';
+
+/** Язык, который бот передал в ссылке: ?lang=uz&lang_at=<когда выбран>. */
+function languageFromUrl(): { lang: Lang | null; at: number } {
+  const params = new URLSearchParams(window.location.search);
+  const lang = params.get('lang');
+  const at = Number(params.get('lang_at') ?? 0);
+  return { lang: isLang(lang) ? lang : null, at: Number.isFinite(at) ? at : 0 };
 }
 
 export default function App() {
-  const [ready, setReady] = useState(false);
+  const [status, setStatus] = useState<Status>('loading');
   const [lang, setLang] = useState<Lang | null>(null);
   const [progress, setProgress] = useState<Progress>({});
   const [screen, setScreen] = useState<Screen>({ name: 'books' });
 
-  useEffect(() => {
-    (async () => {
-      // Язык приходит из бота в ссылке (?lang=uz), иначе берём сохранённый.
-      const urlLang = new URLSearchParams(window.location.search).get('lang');
-      const savedLang = await load('lang');
-      if (isLang(urlLang) && urlLang !== savedLang) save('lang', urlLang);
-
-      const keys = unitsWithWords().map((u) => progressKey(u.book, u.unit));
-      const stored = await loadMany(keys);
-      const loaded: Progress = {};
-      for (const [key, value] of Object.entries(stored)) loaded[key] = parseList(value);
-
-      setLang(isLang(urlLang) ? urlLang : isLang(savedLang) ? savedLang : null);
-      setProgress(loaded);
-      setReady(true);
-    })();
+  const loadAll = useCallback(async () => {
+    setStatus('loading');
+    try {
+      const fromUrl = languageFromUrl();
+      const data = await backend.load(fromUrl.lang, fromUrl.at);
+      setLang(data.lang);
+      setProgress(data.progress);
+      setStatus('ready');
+    } catch (error) {
+      console.error(error);
+      setStatus('error');
+    }
   }, []);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
 
   const lessonWords = useMemo(
     () => (screen.name === 'lesson' ? getUnitWords(screen.book, screen.unit) : []),
@@ -52,16 +53,50 @@ export default function App() {
 
   const chooseLang = (next: Lang) => {
     setLang(next);
-    save('lang', next);
+    backend.setLang(next);
   };
 
-  const saveUnit = (book: number, unit: number, learned: string[]) => {
+  const learnWord = (book: number, unit: number, word: string, mistakes: number) => {
     const key = progressKey(book, unit);
-    setProgress((prev) => ({ ...prev, [key]: learned }));
-    save(key, JSON.stringify(learned));
+    setProgress((prev) => {
+      const list = prev[key] ?? [];
+      return list.includes(word) ? prev : { ...prev, [key]: [...list, word] };
+    });
+    backend.wordLearned(book, unit, word, mistakes);
   };
 
-  if (!ready) return null;
+  const resetUnit = (book: number, unit: number) => {
+    setProgress((prev) => ({ ...prev, [progressKey(book, unit)]: [] }));
+    backend.resetUnit(book, unit);
+  };
+
+  if (status === 'loading') {
+    return (
+      <main className="page center loading">
+        <div className="emoji">📚</div>
+      </main>
+    );
+  }
+
+  if (status === 'error') {
+    return (
+      <main className="page center">
+        <div className="emoji">📡</div>
+        <h1>Xatolik · Ошибка</h1>
+        <p className="hint">
+          Internetni tekshirib, qayta urinib ko'ring.
+          <br />
+          Проверьте интернет и попробуйте ещё раз.
+        </p>
+        <div className="stack">
+          <button className="btn primary" onClick={() => void loadAll()}>
+            Qayta urinish · Повторить
+          </button>
+        </div>
+      </main>
+    );
+  }
+
   if (!lang) return <LanguageScreen onChoose={chooseLang} />;
 
   const t = STRINGS[lang];
@@ -96,7 +131,8 @@ export default function App() {
           unit={screen.unit}
           words={lessonWords}
           learned={progress[progressKey(screen.book, screen.unit)] ?? []}
-          onProgress={(learned) => saveUnit(screen.book, screen.unit, learned)}
+          onLearned={(word, mistakes) => learnWord(screen.book, screen.unit, word, mistakes)}
+          onReset={() => resetUnit(screen.book, screen.unit)}
           onExit={() => setScreen({ name: 'units', book: screen.book })}
         />
       );

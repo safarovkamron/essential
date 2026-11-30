@@ -35,15 +35,18 @@ interface Props {
   unit: number;
   words: Word[];
   learned: string[];
-  onProgress: (learned: string[]) => void;
+  /** Слово выучено; mistakes — сколько раз ученик ошибся в нём за урок. */
+  onLearned: (word: string, mistakes: number) => void;
+  onReset: () => void;
   onExit: () => void;
 }
 
-export default function LessonScreen({ t, lang, unit, words, learned, onProgress, onExit }: Props) {
+export default function LessonScreen({ t, lang, unit, words, learned, onLearned, onReset, onExit }: Props) {
   const [learnedSet, setLearnedSet] = useState(
     () => new Set(learned.filter((en) => words.some((w) => w.en === en))),
   );
   const [phase, setPhase] = useState<Phase>(() => begin(words, learnedSet));
+  const mistakes = useRef(new Map<string, number>());
 
   const totalSteps = words.length * STAGE_COUNT;
   const doneSteps = learnedSet.size * STAGE_COUNT + (phase.kind === 'quiz' ? stagesPassed(phase.queue) : 0);
@@ -57,11 +60,15 @@ export default function LessonScreen({ t, lang, unit, words, learned, onProgress
   const answer = (correct: boolean) => {
     if (phase.kind !== 'quiz') return;
     const task = phase.queue[0];
+    const en = task.word.en;
+    if (!correct) mistakes.current.set(en, (mistakes.current.get(en) ?? 0) + 1);
+
     let nowLearned = learnedSet;
     if (correct && task.stage === STAGE_COUNT) {
-      nowLearned = new Set(learnedSet).add(task.word.en);
+      nowLearned = new Set(learnedSet).add(en);
       setLearnedSet(nowLearned);
-      onProgress([...nowLearned]);
+      onLearned(en, mistakes.current.get(en) ?? 0);
+      mistakes.current.delete(en);
     }
     const queue = afterAnswer(phase.queue, correct);
     setPhase(queue.length > 0 ? { kind: 'quiz', queue } : begin(words, nowLearned));
@@ -70,7 +77,8 @@ export default function LessonScreen({ t, lang, unit, words, learned, onProgress
   const restart = () => {
     const empty = new Set<string>();
     setLearnedSet(empty);
-    onProgress([]);
+    mistakes.current.clear();
+    onReset();
     setPhase(begin(words, empty));
   };
 

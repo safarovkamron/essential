@@ -88,6 +88,23 @@ h1 {
   margin-bottom: 12px;
 }
 
+.loading .emoji {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.4;
+    transform: scale(0.92);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading .emoji {
+    animation: none;
+  }
+}
+
 /* ---------- Обычные страницы ---------- */
 
 .page {
