@@ -6,11 +6,13 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
+    "webhook:set": "tsx src/webhook.ts set",
+    "webhook:delete": "tsx src/webhook.ts delete",
+    "webhook:info": "tsx src/webhook.ts info",
     "check": "tsc"
   },
   "dependencies": {
-    "dotenv": "^18.0.10",
-    "grammy": "^1.48.0"
+    "dotenv": "^18.0.10"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
