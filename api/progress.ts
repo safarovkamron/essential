@@ -1,7 +1,9 @@
 import { db } from '../server/db.js';
 import { isInt, json, readJson, route } from '../server/http.js';
 import { markUnitCompleted, todayInTashkent } from '../server/reviews.js';
+import { recordWordLearned, studentStats } from '../server/rewards.js';
 import { upsertStudent } from '../server/students.js';
+import { loadDictionary } from '../server/words.js';
 
 const MAX_BOOK = 20;
 const MAX_UNIT = 50;
@@ -22,17 +24,36 @@ export const POST = route(async (request, user) => {
   }
 
   const sql = db();
+  const now = new Date();
   await upsertStudent(sql, user);
-  await sql`
+  const unitWords = (await loadDictionary(sql)).unitWords(book, unit);
+  // inserted = false — то же слово пришло ещё раз (например, приложение повторило отправку).
+  const [row] = await sql<{ inserted: boolean }[]>`
     insert into word_progress (telegram_id, book, unit, word, mistakes)
     values (${user.id}, ${book}, ${unit}, ${word}, ${mistakes})
     on conflict (telegram_id, book, unit, word) do update set
       mistakes = excluded.mistakes,
       learned_at = now()
+    returning (xmax = 0) as inserted
   `;
   // Последнее слово юнита → юнит встаёт на повторение (бот напомнит через 1, 3, 7, 14 и 30 дней).
-  await markUnitCompleted(sql, user.id, book, unit, todayInTashkent());
-  return json({ ok: true });
+  const unitComplete = await markUnitCompleted(sql, user.id, book, unit, todayInTashkent(now));
+  // Опыт, монеты, цель дня и серия.
+  const gain = await recordWordLearned(
+    sql,
+    user.id,
+    {
+      book,
+      unit,
+      word,
+      inUnit: unitWords.some((w) => w.en === word),
+      unitWordCount: unitWords.length,
+      inserted: row.inserted,
+      unitComplete,
+    },
+    now,
+  );
+  return json({ ok: true, gain, stats: await studentStats(sql, user.id, now) });
 });
 
 /** «Учить заново»: стирает прогресс ученика по юниту и его повторения. */

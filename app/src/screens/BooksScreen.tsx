@@ -1,4 +1,6 @@
+import type { StudentStats } from '../backend';
 import ProgressBar from '../components/ProgressBar';
+import StatsBar from '../components/StatsBar';
 import { BOOK_NUMBERS, bookStats, type Progress } from '../data';
 import { LANGS, type Lang, type Strings } from '../i18n';
 
@@ -6,13 +8,26 @@ interface Props {
   t: Strings;
   lang: Lang;
   progress: Progress;
+  /** null — сервер не прислал (панель не показываем). */
+  stats: StudentStats | null;
   isTeacher: boolean;
   onLang: (lang: Lang) => void;
   onOpen: (book: number) => void;
+  onProfile: () => void;
   onStudents: () => void;
 }
 
-export default function BooksScreen({ t, lang, progress, isTeacher, onLang, onOpen, onStudents }: Props) {
+export default function BooksScreen({
+  t,
+  lang,
+  progress,
+  stats,
+  isTeacher,
+  onLang,
+  onOpen,
+  onProfile,
+  onStudents,
+}: Props) {
   return (
     <main className="page">
       <header className="top">
@@ -30,6 +45,7 @@ export default function BooksScreen({ t, lang, progress, isTeacher, onLang, onOp
           ))}
         </div>
       </header>
+      {stats && <StatsBar t={t} stats={stats} onOpen={onProfile} />}
       {isTeacher && (
         <button className="card teacher" onClick={onStudents}>
           <span className="card-title">👩‍🏫 {t.students}</span>

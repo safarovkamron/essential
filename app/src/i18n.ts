@@ -6,6 +6,18 @@ export function isLang(value: unknown): value is Lang {
   return value === 'uz' || value === 'ru';
 }
 
+/** 1 день, 2 дня, 5 дней. */
+function ruPlural(n: number, one: string, few: string, many: string): string {
+  const last2 = n % 100;
+  const last = n % 10;
+  if (last2 >= 11 && last2 <= 14) return many;
+  if (last === 1) return one;
+  if (last >= 2 && last <= 4) return few;
+  return many;
+}
+
+const ruDays = (n: number) => `${n} ${ruPlural(n, 'день', 'дня', 'дней')}`;
+
 const uz = {
   chooseBook: 'Kitobni tanlang',
   chooseUnit: 'Unitni tanlang',
@@ -49,6 +61,26 @@ const uz = {
   months: ['yan', 'fev', 'mar', 'apr', 'may', 'iyun', 'iyul', 'avg', 'sen', 'okt', 'noy', 'dek'],
   loadError: "Yuklab bo'lmadi",
   retry: 'Qayta urinish',
+  // Profil: daraja, seriya, kunlik maqsad
+  profile: 'Profil',
+  level: (n: number) => `${n}-daraja`,
+  toNextLevel: (left: number, next: number) => `${next}-darajagacha yana ${left} ⭐`,
+  streakDays: (n: number) => `${n} kun ketma-ket`,
+  streakToday: 'Bugungi kun hisoblandi ✅',
+  streakHowTo: "Bugun hisoblanishi uchun 5 ta so'z o'rganing yoki botda takrorlang.",
+  freezeReady: "❄️ Muzlatish tayyor: bir kun o'tkazib yuborsangiz, seriya uzilmaydi.",
+  freezeUsed: (days: number) => `❄️ Muzlatish ishlatildi. ${days} kundan keyin yana tayyor bo'ladi.`,
+  goalTitle: 'Kunlik maqsad',
+  goalDone: 'Bugungi maqsad bajarildi ✅',
+  goalLeft: (left: number) => `Yana ${left} ⭐ qoldi`,
+  goalNames: { 25: '🙂 Oson', 50: "💪 O'rtacha", 100: '🔥 Kuchli' } as Record<number, string>,
+  goalHints: { 25: "≈ 5 ta yangi so'z", 50: "≈ 10 ta yangi so'z", 100: '≈ butun unit' } as Record<number, string>,
+  goalBonusNote: "Maqsad bajarilsa — bonus ⭐. Maqsad qancha katta bo'lsa, bonus shuncha ko'p.",
+  celebrateGoal: 'Kunlik maqsad bajarildi!',
+  celebrateBonus: (xp: number) => `Bonus: +${xp} ⭐`,
+  celebrateLevel: (n: number) => `Yangi daraja: ${n}!`,
+  celebrateLevelSub: 'Shunday davom eting!',
+  great: "Zo'r!",
 };
 
 export type Strings = typeof uz;
@@ -96,6 +128,26 @@ const ru: Strings = {
   months: ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'],
   loadError: 'Не удалось загрузить',
   retry: 'Повторить',
+  // Профиль: уровень, серия, цель дня
+  profile: 'Профиль',
+  level: (n: number) => `Уровень ${n}`,
+  toNextLevel: (left: number, next: number) => `Ещё ${left} ⭐ до уровня ${next}`,
+  streakDays: (n: number) => `${ruDays(n)} подряд`,
+  streakToday: 'Сегодня уже засчитано ✅',
+  streakHowTo: 'Чтобы засчитать сегодня, выучите 5 слов или пройдите повторение в боте.',
+  freezeReady: '❄️ Заморозка готова: если пропустить один день, серия не прервётся.',
+  freezeUsed: (days: number) => `❄️ Заморозка использована. Снова будет готова через ${ruDays(days)}.`,
+  goalTitle: 'Цель дня',
+  goalDone: 'Цель на сегодня выполнена ✅',
+  goalLeft: (left: number) => `Осталось ${left} ⭐`,
+  goalNames: { 25: '🙂 Лёгкая', 50: '💪 Обычная', 100: '🔥 Сильная' },
+  goalHints: { 25: '≈ 5 новых слов', 50: '≈ 10 новых слов', 100: '≈ целый юнит' },
+  goalBonusNote: 'За выполненную цель — бонус ⭐. Чем больше цель, тем больше бонус.',
+  celebrateGoal: 'Цель дня выполнена!',
+  celebrateBonus: (xp: number) => `Бонус: +${xp} ⭐`,
+  celebrateLevel: (n: number) => `Новый уровень: ${n}!`,
+  celebrateLevelSub: 'Так держать!',
+  great: 'Ура!',
 };
 
 export const STRINGS: Record<Lang, Strings> = { uz, ru };

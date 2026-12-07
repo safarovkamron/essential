@@ -23,6 +23,7 @@ import {
   studentLang,
   todayInTashkent,
 } from './reviews.js';
+import { recordReview } from './rewards.js';
 import { markStudentActive } from './students.js';
 import { isTeacher } from './teachers.js';
 import { buildTemplateFile, buildWordFile, readWordFile } from './wordFile.js';
@@ -222,8 +223,14 @@ export function createBot(token: string, { webAppUrl, botInfo, downloadFile }: B
     }
 
     // Последний ответ: засчитываем повторение и предлагаем следующий юнит, если его пора повторить.
-    const today = todayInTashkent();
+    const now = new Date();
+    const today = todayInTashkent(now);
     const result = await finishReview(sql, studentId, state.book, state.unit, today);
+    // Опыт, монеты и день в серии. Если тут что-то сломается, итог повторения ученик всё равно увидит.
+    const right = state.ids.filter((_, i) => !(state.wrong & (1 << i))).length;
+    await recordReview(sql, studentId, { book: state.book, unit: state.unit, right, result }, now).catch((error) =>
+      console.error('Награда за повторение не записана:', error),
+    );
     const nextDue =
       (await dueReviews(sql, studentId, today)).find((r) => r.book !== state.book || r.unit !== state.unit) ?? null;
     const message = summaryMessage(state, words, result, nextDue);

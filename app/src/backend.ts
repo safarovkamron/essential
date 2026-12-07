@@ -1,6 +1,24 @@
+import { addDays, todayInTashkent } from '../../shared/schedule.js';
+import {
+  DEFAULT_GOAL,
+  goalBonus,
+  isDailyGoal,
+  levelInfo,
+  type DailyGoal,
+  type Gain,
+  type StudentStats,
+} from '../../shared/stats.js';
 import { progressKey, type Progress, type WordRow } from './data';
 import { isLang, type Lang } from './i18n';
 import { inTelegram, tg } from './tg';
+
+export type { DailyGoal, Gain, StudentStats };
+
+/** Ответ сервера на действие ученика: что он получил и его новые опыт, уровень, цель и серия. */
+export interface StatsUpdate {
+  gain: Gain;
+  stats: StudentStats;
+}
 
 /** Ученик в списке учителя. */
 export interface StudentInfo {
@@ -31,6 +49,8 @@ export interface LoadResult {
   lang: Lang | null;
   progress: Progress;
   reviews: Reviews;
+  /** null — сервер пока не прислал (например, ещё старая версия). Тогда панель не показываем. */
+  stats: StudentStats | null;
   isTeacher: boolean;
 }
 
@@ -39,7 +59,9 @@ export interface Backend {
   /** urlLang/urlLangAt — язык, выбранный в боте, и когда он выбран (секунды). */
   load(urlLang: Lang | null, urlLangAt: number): Promise<LoadResult>;
   setLang(lang: Lang): void;
-  wordLearned(book: number, unit: number, word: string, mistakes: number): void;
+  /** Слово выучено. Ответ — что ученик за это получил (null — не удалось сохранить). */
+  wordLearned(book: number, unit: number, word: string, mistakes: number): Promise<StatsUpdate | null>;
+  setGoal(goal: DailyGoal): Promise<StatsUpdate | null>;
   resetUnit(book: number, unit: number): void;
   setReviewsEnabled(book: number, unit: number, enabled: boolean): void;
   /** Только для учителя. */
@@ -83,21 +105,38 @@ async function call(method: string, path: string, body?: unknown): Promise<unkno
 
 const MAX_ATTEMPTS = 4;
 
-/** Отправляет изменение на сервер; при плохом интернете повторяет ещё 3 раза. */
-function send(method: string, path: string, body?: unknown, attempt = 1) {
-  call(method, path, body).catch((error) => {
-    if (attempt < MAX_ATTEMPTS) {
-      window.setTimeout(() => send(method, path, body, attempt + 1), 1000 * 2 ** attempt);
-    } else {
-      console.error('Не удалось сохранить на сервере', error);
+const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+/** Отправляет изменение на сервер; при плохом интернете повторяет ещё 3 раза. null — так и не получилось. */
+async function send(method: string, path: string, body?: unknown): Promise<unknown> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await call(method, path, body);
+    } catch (error) {
+      if (attempt >= MAX_ATTEMPTS) {
+        console.error('Не удалось сохранить на сервере', error);
+        return null;
+      }
+      await wait(1000 * 2 ** attempt);
     }
-  });
+  }
+}
+
+function isStats(value: unknown): value is StudentStats {
+  return typeof value === 'object' && value !== null && typeof (value as StudentStats).xp === 'number';
+}
+
+/** Ответ сервера с опытом и наградами. Старый сервер их не присылает — тогда null. */
+function toStatsUpdate(data: unknown): StatsUpdate | null {
+  const { gain, stats } = (data ?? {}) as { gain?: Gain; stats?: unknown };
+  return gain && isStats(stats) ? { gain, stats } : null;
 }
 
 interface MeResponse {
   lang: unknown;
   learned: { book: number; unit: number; word: string }[];
   reviews?: ({ book: number; unit: number } & ReviewInfo)[];
+  stats?: unknown;
   isTeacher?: boolean;
 }
 
@@ -117,13 +156,16 @@ const serverBackend: Backend = {
       lang: isLang(data.lang) ? data.lang : null,
       progress,
       reviews,
+      stats: isStats(data.stats) ? data.stats : null,
       isTeacher: data.isTeacher === true,
     };
   },
-  setLang: (lang) => send('PATCH', '/api/me', { lang }),
-  wordLearned: (book, unit, word, mistakes) => send('POST', '/api/progress', { book, unit, word, mistakes }),
-  resetUnit: (book, unit) => send('DELETE', `/api/progress?book=${book}&unit=${unit}`),
-  setReviewsEnabled: (book, unit, enabled) => send('PATCH', '/api/reviews', { book, unit, enabled }),
+  setLang: (lang) => void send('PATCH', '/api/me', { lang }),
+  wordLearned: async (book, unit, word, mistakes) =>
+    toStatsUpdate(await send('POST', '/api/progress', { book, unit, word, mistakes })),
+  setGoal: async (goal) => toStatsUpdate(await send('PATCH', '/api/me', { goal })),
+  resetUnit: (book, unit) => void send('DELETE', `/api/progress?book=${book}&unit=${unit}`),
+  setReviewsEnabled: (book, unit, enabled) => void send('PATCH', '/api/reviews', { book, unit, enabled }),
   async loadStudents() {
     const data = (await call('GET', '/api/students')) as { students: StudentInfo[] };
     return data.students;
@@ -180,6 +222,64 @@ const DEMO_STUDENTS: StudentInfo[] = [
   },
 ];
 
+// В браузере опыт, цель и серия считаются упрощённо — только чтобы было видно, как это выглядит.
+// Настоящий подсчёт (с защитой от накрутки и заморозкой серии) — на сервере, в server/rewards.ts.
+
+interface LocalStats {
+  xp: number;
+  goal: DailyGoal;
+  /** Слова, за которые уже дали +5 ⭐: «книга:юнит:слово». */
+  seen: string[];
+  days: Record<string, { xp: number; words: number }>;
+  /** Дни, когда цель выполнена. */
+  goalMet: string[];
+}
+
+function readLocalStats(): LocalStats {
+  try {
+    const value = JSON.parse(readLocal('stats') ?? '') as LocalStats;
+    if (typeof value?.xp === 'number' && isDailyGoal(value.goal)) return value;
+  } catch {
+    // нет сохранённых данных — начинаем с нуля
+  }
+  return { xp: 0, goal: DEFAULT_GOAL, seen: [], days: {}, goalMet: [] };
+}
+
+function toLocalStats(stats: LocalStats): StudentStats {
+  const today = todayInTashkent();
+  const active = (day: string) => (stats.days[day]?.words ?? 0) >= 5;
+  let streak = 0;
+  for (let day = active(today) ? today : addDays(today, -1); active(day); day = addDays(day, -1)) streak++;
+  return {
+    xp: stats.xp,
+    ...levelInfo(stats.xp),
+    todayXp: stats.days[today]?.xp ?? 0,
+    goal: stats.goal,
+    goalMet: stats.goalMet.includes(today),
+    streak,
+    streakToday: active(today),
+    freezeReady: true,
+    freezeReadyIn: 0,
+  };
+}
+
+function addLocalXp(stats: LocalStats, xp: number, words: number): Gain {
+  const today = todayInTashkent();
+  const before = stats.xp;
+  const day = (stats.days[today] ??= { xp: 0, words: 0 });
+  day.xp += xp;
+  day.words += words;
+  stats.xp += xp;
+  const goalMet = day.xp >= stats.goal && !stats.goalMet.includes(today);
+  if (goalMet) {
+    stats.goalMet.push(today);
+    day.xp += goalBonus(stats.goal);
+    stats.xp += goalBonus(stats.goal);
+  }
+  const level = levelInfo(stats.xp).level;
+  return { xp: stats.xp - before, level: level > levelInfo(before).level ? level : null, goalMet };
+}
+
 const localBackend: Backend = {
   async load(urlLang) {
     if (urlLang) writeLocal('lang', urlLang);
@@ -189,16 +289,38 @@ const localBackend: Backend = {
     }
     const lang = readLocal('lang');
     // Повторения присылает бот, поэтому в обычном браузере их нет.
-    return { lang: isLang(lang) ? lang : null, progress, reviews: {}, isTeacher: demoTeacher };
+    return {
+      lang: isLang(lang) ? lang : null,
+      progress,
+      reviews: {},
+      stats: toLocalStats(readLocalStats()),
+      isTeacher: demoTeacher,
+    };
   },
   async loadStudents() {
     return demoTeacher ? DEMO_STUDENTS : [];
   },
   setLang: (lang) => writeLocal('lang', lang),
-  wordLearned(book, unit, word) {
+  async wordLearned(book, unit, word) {
     const key = progressKey(book, unit);
     const list = parseList(readLocal(key));
-    if (!list.includes(word)) writeLocal(key, JSON.stringify([...list, word]));
+    if (list.includes(word)) return null;
+    writeLocal(key, JSON.stringify([...list, word]));
+
+    const stats = readLocalStats();
+    const id = `${book}:${unit}:${word}`;
+    const first = !stats.seen.includes(id);
+    if (first) stats.seen.push(id);
+    const gain = addLocalXp(stats, first ? 5 : 1, 1);
+    writeLocal('stats', JSON.stringify(stats));
+    return { gain, stats: toLocalStats(stats) };
+  },
+  async setGoal(goal) {
+    const stats = readLocalStats();
+    stats.goal = goal;
+    const gain = addLocalXp(stats, 0, 0);
+    writeLocal('stats', JSON.stringify(stats));
+    return { gain, stats: toLocalStats(stats) };
   },
   resetUnit: (book, unit) => writeLocal(progressKey(book, unit), '[]'),
   setReviewsEnabled: () => {},

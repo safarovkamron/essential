@@ -44,6 +44,8 @@ interface Props {
   onReset: () => void;
   onReviewsEnabled: (enabled: boolean) => void;
   onExit: () => void;
+  /** Ученик сейчас отвечает на вопросы — праздничные окошки ждут конца партии слов. */
+  onBusy: (busy: boolean) => void;
 }
 
 export default function LessonScreen({
@@ -57,12 +59,16 @@ export default function LessonScreen({
   onReset,
   onReviewsEnabled,
   onExit,
+  onBusy,
 }: Props) {
   const [learnedSet, setLearnedSet] = useState(
     () => new Set(learned.filter((en) => words.some((w) => w.en === en))),
   );
   const [phase, setPhase] = useState<Phase>(() => begin(words, learnedSet));
   const mistakes = useRef(new Map<string, number>());
+
+  useEffect(() => onBusy(phase.kind === 'quiz'), [phase.kind, onBusy]);
+  useEffect(() => () => onBusy(false), [onBusy]);
 
   const totalSteps = words.length * STAGE_COUNT;
   const doneSteps = learnedSet.size * STAGE_COUNT + (phase.kind === 'quiz' ? stagesPassed(phase.queue) : 0);

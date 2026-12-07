@@ -295,6 +295,214 @@ h1 {
   color: var(--hint);
 }
 
+/* ---------- Панель на главном экране: серия, уровень, цель дня ---------- */
+
+.stats-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 4px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--card);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.stat {
+  flex: 1;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.stat.dim {
+  opacity: 0.45;
+}
+
+.stat.done {
+  color: var(--ok-text);
+}
+
+.stat-more {
+  flex: none;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--hint);
+}
+
+/* ---------- Профиль ---------- */
+
+.profile {
+  margin-top: 16px;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.panel-title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.panel-side {
+  font-weight: 600;
+  color: var(--hint);
+  white-space: nowrap;
+}
+
+.panel-side.done {
+  color: var(--ok-text);
+}
+
+.panel-text {
+  margin: 0;
+  font-size: 15px;
+  color: var(--hint);
+}
+
+.panel-text.small {
+  font-size: 13px;
+}
+
+.goal-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.goal-option {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: 10px 14px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  text-align: left;
+}
+
+.goal-option.active {
+  border-color: var(--accent);
+}
+
+.goal-name {
+  font-weight: 600;
+}
+
+.goal-sub {
+  grid-column: 1;
+  font-size: 13px;
+  color: var(--hint);
+}
+
+.goal-bonus {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ok-text);
+}
+
+/* ---------- Праздник: цель дня, новый уровень ---------- */
+
+.celebrate {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.45);
+  animation: fade-in 0.2s ease;
+}
+
+.celebrate-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 340px;
+  padding: 24px 20px 16px;
+  border-radius: 20px;
+  background: var(--bg);
+  text-align: center;
+  animation: pop 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.celebrate-card h2 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.celebrate-card .hint {
+  margin-bottom: 18px;
+  font-size: 17px;
+}
+
+.confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.confetti i {
+  position: absolute;
+  top: -16px;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  animation-name: fall;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes fall {
+  to {
+    transform: translateY(110vh) rotate(720deg);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.8);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti {
+    display: none;
+  }
+
+  .celebrate,
+  .celebrate-card {
+    animation: none;
+  }
+}
+
 /* ---------- Урок ---------- */
 
 .lesson {

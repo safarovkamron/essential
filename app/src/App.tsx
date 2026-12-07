@@ -1,16 +1,28 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { todayInTashkent } from '../../shared/schedule.js';
-import { backend, loadWords, type Reviews } from './backend';
+import { goalBonus } from '../../shared/stats.js';
+import {
+  backend,
+  loadWords,
+  type DailyGoal,
+  type Reviews,
+  type StatsUpdate,
+  type StudentStats,
+} from './backend';
+import CelebrationPopup, { type Celebration } from './components/Celebration';
 import { getUnitWords, progressKey, setWords, type Progress } from './data';
 import { isLang, STRINGS, type Lang } from './i18n';
 import BooksScreen from './screens/BooksScreen';
 import LanguageScreen from './screens/LanguageScreen';
 import LessonScreen from './screens/LessonScreen';
+import ProfileScreen from './screens/ProfileScreen';
 import StudentsScreen from './screens/StudentsScreen';
 import UnitsScreen from './screens/UnitsScreen';
+import { tg } from './tg';
 
 type Screen =
   | { name: 'books' }
+  | { name: 'profile' }
   | { name: 'students' }
   | { name: 'units'; book: number }
   | { name: 'lesson'; book: number; unit: number };
@@ -32,6 +44,11 @@ export default function App() {
   const [reviews, setReviews] = useState<Reviews>({});
   const [isTeacher, setIsTeacher] = useState(false);
   const [screen, setScreen] = useState<Screen>({ name: 'books' });
+  const [stats, setStats] = useState<StudentStats | null>(null);
+  /** Праздничные окошки по очереди: цель дня, новый уровень. */
+  const [celebrations, setCelebrations] = useState<Celebration[]>([]);
+  /** Ученик отвечает на вопросы урока — окошки подождут. */
+  const [lessonBusy, setLessonBusy] = useState(false);
 
   const loadAll = useCallback(async () => {
     setStatus('loading');
@@ -42,6 +59,7 @@ export default function App() {
       setLang(data.lang);
       setProgress(data.progress);
       setReviews(data.reviews);
+      setStats(data.stats);
       setIsTeacher(data.isTeacher);
       setStatus('ready');
     } catch (error) {
@@ -64,13 +82,30 @@ export default function App() {
     backend.setLang(next);
   };
 
+  /** Сервер ответил на действие ученика: новые опыт, уровень, цель и серия; праздник, если есть повод. */
+  const applyUpdate = (update: StatsUpdate | null) => {
+    if (!update) return;
+    const { gain, stats: next } = update;
+    // Ответы на слова могут прийти не по порядку: опыт только растёт, поэтому старый ответ не перебьёт новый.
+    setStats((prev) => (!prev || next.xp >= prev.xp ? next : prev));
+    const add: Celebration[] = [];
+    if (gain.goalMet) add.push({ kind: 'goal', bonus: goalBonus(next.goal) });
+    if (gain.level !== null) add.push({ kind: 'level', level: gain.level });
+    if (add.length > 0) setCelebrations((queue) => [...queue, ...add]);
+  };
+
+  const chooseGoal = (goal: DailyGoal) => {
+    setStats((prev) => (prev ? { ...prev, goal } : prev));
+    void backend.setGoal(goal).then(applyUpdate);
+  };
+
   const learnWord = (book: number, unit: number, word: string, mistakes: number) => {
     const key = progressKey(book, unit);
     setProgress((prev) => {
       const list = prev[key] ?? [];
       return list.includes(word) ? prev : { ...prev, [key]: [...list, word] };
     });
-    backend.wordLearned(book, unit, word, mistakes);
+    void backend.wordLearned(book, unit, word, mistakes).then(applyUpdate);
 
     // Последнее слово юнита: сервер ставит юнит на повторение с сегодняшнего дня. Показываем план сразу.
     const learned = new Set([...(progress[key] ?? []), word]);
@@ -128,49 +163,81 @@ export default function App() {
 
   if (!lang) return <LanguageScreen onChoose={chooseLang} />;
 
-  const t = STRINGS[lang];
+  const currentLang: Lang = lang;
+  const t = STRINGS[currentLang];
+  const celebration = celebrations.length > 0 && !lessonBusy ? celebrations[0] : null;
 
-  switch (screen.name) {
-    case 'books':
-      return (
-        <BooksScreen
-          t={t}
-          lang={lang}
-          progress={progress}
-          isTeacher={isTeacher}
-          onLang={chooseLang}
-          onOpen={(book) => setScreen({ name: 'units', book })}
-          onStudents={() => setScreen({ name: 'students' })}
-        />
-      );
-    case 'students':
-      return <StudentsScreen t={t} onBack={() => setScreen({ name: 'books' })} />;
-    case 'units':
-      return (
-        <UnitsScreen
-          t={t}
-          book={screen.book}
-          progress={progress}
-          reviews={reviews}
-          onBack={() => setScreen({ name: 'books' })}
-          onOpen={(unit) => setScreen({ name: 'lesson', book: screen.book, unit })}
-        />
-      );
-    case 'lesson':
-      return (
-        <LessonScreen
-          key={`${screen.book}-${screen.unit}`}
-          t={t}
-          lang={lang}
-          unit={screen.unit}
-          words={lessonWords}
-          learned={progress[progressKey(screen.book, screen.unit)] ?? []}
-          review={reviews[progressKey(screen.book, screen.unit)] ?? null}
-          onReviewsEnabled={(enabled) => setReviewsEnabled(screen.book, screen.unit, enabled)}
-          onLearned={(word, mistakes) => learnWord(screen.book, screen.unit, word, mistakes)}
-          onReset={() => resetUnit(screen.book, screen.unit)}
-          onExit={() => setScreen({ name: 'units', book: screen.book })}
-        />
-      );
+  return (
+    <>
+      {renderScreen()}
+      {celebration && (
+        <CelebrationPopup t={t} celebration={celebration} onClose={() => setCelebrations((queue) => queue.slice(1))} />
+      )}
+    </>
+  );
+
+  function renderScreen(): ReactNode {
+    switch (screen.name) {
+      case 'books':
+        return (
+          <BooksScreen
+            t={t}
+            lang={currentLang}
+            progress={progress}
+            stats={stats}
+            isTeacher={isTeacher}
+            onLang={chooseLang}
+            onOpen={(book) => setScreen({ name: 'units', book })}
+            onProfile={() => setScreen({ name: 'profile' })}
+            onStudents={() => setScreen({ name: 'students' })}
+          />
+        );
+      case 'profile':
+        // Профиль открывается только с панели, а панель есть только вместе с опытом.
+        if (!stats) return null;
+        return (
+          <ProfileScreen
+            t={t}
+            stats={stats}
+            name={tg?.initDataUnsafe.user?.first_name ?? null}
+            onGoal={chooseGoal}
+            onBack={() => setScreen({ name: 'books' })}
+          />
+        );
+      case 'students':
+        return <StudentsScreen t={t} onBack={() => setScreen({ name: 'books' })} />;
+      case 'units': {
+        const { book } = screen;
+        return (
+          <UnitsScreen
+            t={t}
+            book={book}
+            progress={progress}
+            reviews={reviews}
+            onBack={() => setScreen({ name: 'books' })}
+            onOpen={(unit) => setScreen({ name: 'lesson', book, unit })}
+          />
+        );
+      }
+      case 'lesson': {
+        const { book, unit } = screen;
+        return (
+          <LessonScreen
+            key={`${book}-${unit}`}
+            t={t}
+            lang={currentLang}
+            unit={unit}
+            words={lessonWords}
+            learned={progress[progressKey(book, unit)] ?? []}
+            review={reviews[progressKey(book, unit)] ?? null}
+            onReviewsEnabled={(enabled) => setReviewsEnabled(book, unit, enabled)}
+            onLearned={(word, mistakes) => learnWord(book, unit, word, mistakes)}
+            onReset={() => resetUnit(book, unit)}
+            onExit={() => setScreen({ name: 'units', book })}
+            onBusy={setLessonBusy}
+          />
+        );
+      }
+    }
   }
 }
