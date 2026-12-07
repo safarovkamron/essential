@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { badgeDef, tierLabel, type BadgeId, type NewBadge } from '../../../shared/badges.js';
 import type { Lang, Strings } from '../i18n';
 import { haptic } from '../tg';
+import BadgeIcon from './BadgeIcon';
 
 /** Чему радуемся: цели дня, новому уровню, новым значкам или превращению значка в секретный. */
 export type Celebration =
@@ -77,11 +78,11 @@ function celebrationTitle(t: Strings, celebration: Celebration): string {
   }
 }
 
-/** «✍️ Грамотей · 🥉 10 ×3» */
+/** «Грамотей · 🥉 10 ×3» */
 function badgeLine(badge: NewBadge, lang: Lang) {
   const def = badgeDef(badge.id);
   const tier = badge.tier === null ? '' : ` · ${tierLabel(badge.id, badge.tier, lang)}`;
-  return { emoji: def.emoji, text: `${def.name[lang]}${tier}`, count: def.repeatable && badge.count > 1 ? badge.count : null };
+  return { id: badge.id, text: `${def.name[lang]}${tier}`, count: def.repeatable && badge.count > 1 ? badge.count : null };
 }
 
 function CelebrationBody({ t, lang, celebration, title }: Omit<Props, 'onClose'> & { title: string }) {
@@ -103,7 +104,7 @@ function CelebrationBody({ t, lang, celebration, title }: Omit<Props, 'onClose'>
         const [line] = lines;
         return (
           <>
-            <div className="emoji badge-pop">{line.emoji}</div>
+            <BadgeIcon id={line.id} className="celebrate-badge badge-pop" />
             <h2>{title}</h2>
             <p className="hint">
               <b>{line.text}</b>
@@ -119,7 +120,7 @@ function CelebrationBody({ t, lang, celebration, title }: Omit<Props, 'onClose'>
           <ul className="badge-list">
             {lines.map((line, i) => (
               <li key={i} style={{ animationDelay: `${0.15 + i * 0.12}s` }}>
-                <span className="badge-list-emoji">{line.emoji}</span>
+                <BadgeIcon id={line.id} className="badge-list-emoji" />
                 <span>{line.text}</span>
                 {line.count && <span className="badge-times">×{line.count}</span>}
               </li>
@@ -135,15 +136,17 @@ function CelebrationBody({ t, lang, celebration, title }: Omit<Props, 'onClose'>
         <>
           {/* Старый значок вздрагивает и исчезает, на его месте появляется секретный. */}
           <div className="evolve" aria-hidden="true">
-            <span className="evolve-from">{from.emoji}</span>
+            <span className="evolve-from">
+              <BadgeIcon id={from.id} />
+            </span>
             <span className="evolve-arrow">→</span>
-            <span className="evolve-to">{to.emoji}</span>
+            <span className="evolve-to">
+              <BadgeIcon id={to.id} />
+            </span>
           </div>
           <h2>{title}</h2>
           <p className="hint">
-            <b>
-              {to.emoji} {to.name[lang]}
-            </b>
+            <b>{to.name[lang]}</b>
             <br />
             {t.celebrateEvolve(`${from.emoji} ${from.name[lang]}`)}
           </p>

@@ -1,6 +1,6 @@
-import { badgeDef } from '../../../shared/badges.js';
 import { DAILY_GOALS, goalBonus } from '../../../shared/stats.js';
 import type { BadgeId, DailyGoal, EarnedBadge, StudentStats } from '../backend';
+import BadgeIcon from '../components/BadgeIcon';
 import { BadgesPanel } from '../components/Badges';
 import ProgressBar from '../components/ProgressBar';
 import type { Lang, Strings } from '../i18n';
@@ -30,7 +30,7 @@ export default function ProfileScreen({ t, lang, stats, badges, wornBadge, name,
           ←
         </button>
         <h1>
-          {wornBadge && <span className="worn-badge">{badgeDef(wornBadge).emoji} </span>}
+          {wornBadge && <BadgeIcon id={wornBadge} className="worn-icon" />}
           {name ?? t.profile}
         </h1>
       </header>

@@ -9,6 +9,7 @@ import {
   type BadgeId,
 } from '../../../shared/badges.js';
 import type { EarnedBadge } from '../backend';
+import BadgeIcon from './BadgeIcon';
 import type { Lang, Strings } from '../i18n';
 
 const GROUPS: BadgeGroup[] = ['study', 'reviews', 'streak', 'fun', 'secret'];
@@ -51,7 +52,7 @@ interface PanelProps {
   onWear: (badge: BadgeId | null) => void;
 }
 
-/** Значки в профиле: по группам, полученные — цветные, остальные — серые, секретные — «❓». */
+/** Значки в профиле: по группам, полученные — цветные, остальные — серые, секретные — медаль с вопросом. */
 export function BadgesPanel({ t, lang, earned, worn, onWear }: PanelProps) {
   const [open, setOpen] = useState<BadgeId | null>(null);
   const states = new Map(BADGES.map((def) => [def.id, badgeState(def, earned)]));
@@ -81,7 +82,7 @@ export function BadgesPanel({ t, lang, earned, worn, onWear }: PanelProps) {
                   className={['badge-tile', has ? 'earned' : 'locked', worn === def.id ? 'worn' : ''].join(' ').trim()}
                   onClick={() => setOpen(def.id)}
                 >
-                  <span className="badge-emoji">{hidden ? '❓' : def.emoji}</span>
+                  <BadgeIcon id={hidden ? 'secret' : def.id} className="badge-emoji" />
                   <span className="badge-name">{hidden ? t.secretBadge : def.name[lang]}</span>
                   {has && top.tier !== null && <span className="badge-tier">{tierLabel(def.id, top.tier, lang)}</span>}
                   {def.repeatable && state.total > 1 && <span className="badge-count">×{state.total}</span>}
@@ -138,7 +139,7 @@ function BadgeSheet({ t, lang, state, evolvedTo, worn, onWear, onClose }: SheetP
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
       <div className="sheet" onClick={(event) => event.stopPropagation()}>
-        <div className={has ? 'sheet-emoji' : 'sheet-emoji locked'}>{hidden ? '❓' : def.emoji}</div>
+        <BadgeIcon id={hidden ? 'secret' : def.id} className={has ? 'sheet-emoji' : 'sheet-emoji locked'} />
         <h2>{title}</h2>
 
         {hidden ? (

@@ -426,6 +426,32 @@ h1 {
   font-weight: 400;
 }
 
+/* Медаль значка (картинка). Размер задаёт --icon. Если картинки нет — эмодзи того же размера. */
+.badge-icon {
+  display: block;
+  flex: none;
+  width: var(--icon, 48px);
+  height: var(--icon, 48px);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.badge-icon-emoji {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--icon, 48px) * 0.72);
+  line-height: 1;
+}
+
+/* Значок, который ученик носит, — перед именем в профиле. */
+.worn-icon {
+  --icon: 30px;
+  display: inline-flex;
+  margin-right: 8px;
+  vertical-align: -6px;
+}
+
 .badge-group {
   margin-top: 6px;
 }
@@ -464,8 +490,8 @@ h1 {
 }
 
 .badge-emoji {
-  font-size: 34px;
-  line-height: 1.1;
+  --icon: 52px;
+  margin-bottom: 2px;
 }
 
 .badge-tile.locked .badge-emoji {
@@ -533,9 +559,8 @@ h1 {
 }
 
 .sheet-emoji {
-  font-size: 64px;
-  line-height: 1;
-  margin-bottom: 10px;
+  --icon: 104px;
+  margin: 0 auto 10px;
 }
 
 .sheet-emoji.locked {
@@ -722,9 +747,13 @@ h1 {
 }
 
 .badge-list-emoji {
-  font-size: 26px;
-  width: 32px;
-  text-align: center;
+  --icon: 36px;
+}
+
+.celebrate-badge {
+  --icon: 112px;
+  margin: 0 auto 12px;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.25));
 }
 
 @keyframes badge-pop {
@@ -743,16 +772,18 @@ h1 {
 
 /* Превращение: старый значок вздрагивает и гаснет, секретный вспыхивает на его месте. */
 .evolve {
+  --icon: 104px;
   position: relative;
-  height: 84px;
+  height: 112px;
   margin-bottom: 8px;
-  font-size: 60px;
-  line-height: 84px;
 }
 
-.evolve span {
+.evolve > span {
   position: absolute;
   inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .evolve-from {
@@ -818,7 +849,14 @@ h1 {
   }
 
   /* Без анимации показываем превращение стрелкой: 🦉 → 🌌. */
-  .evolve span {
+  .evolve {
+    --icon: 80px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .evolve > span {
     position: static;
     opacity: 1;
     animation: none;
@@ -827,7 +865,6 @@ h1 {
   .evolve-arrow {
     margin: 0 10px;
     font-size: 32px;
-    vertical-align: middle;
   }
 }
 
