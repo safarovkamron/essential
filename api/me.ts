@@ -1,10 +1,11 @@
 import { db } from '../server/db.js';
 import { isLang, json, readJson, route } from '../server/http.js';
+import { addMissingCompletedUnits, studentReviews } from '../server/reviews.js';
 import { upsertStudent } from '../server/students.js';
 import { isTeacher } from '../server/teachers.js';
 
 /**
- * Открытие приложения: регистрирует ученика и возвращает его язык и выученные слова.
+ * Открытие приложения: регистрирует ученика и возвращает его язык, выученные слова и повторения юнитов.
  * ?lang=ru&lang_at=<время> — язык, выбранный в боте. Он применяется, только если
  * выбран позже, чем язык, сохранённый в базе (например, переключённый в приложении).
  */
@@ -30,8 +31,11 @@ export const GET = route(async (request, user) => {
   const learned = await sql<{ book: number; unit: number; word: string }[]>`
     select book, unit, word from word_progress where telegram_id = ${user.id}
   `;
+  // Повторения юнитов. Юниты, выученные до появления повторений, сначала встают на повторение.
+  await addMissingCompletedUnits(sql, user.id);
+  const reviews = await studentReviews(sql, user.id);
 
-  return json({ lang: student?.lang ?? null, learned, isTeacher: isTeacher(user.id) });
+  return json({ lang: student?.lang ?? null, learned, reviews, isTeacher: isTeacher(user.id) });
 });
 
 /** Ученик выбрал язык в самом приложении. */

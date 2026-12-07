@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { backend } from './backend';
+import { todayInTashkent } from '../../shared/schedule.js';
+import { backend, type Reviews } from './backend';
 import { getUnitWords, progressKey, type Progress } from './data';
 import { isLang, STRINGS, type Lang } from './i18n';
 import BooksScreen from './screens/BooksScreen';
@@ -28,6 +29,7 @@ export default function App() {
   const [status, setStatus] = useState<Status>('loading');
   const [lang, setLang] = useState<Lang | null>(null);
   const [progress, setProgress] = useState<Progress>({});
+  const [reviews, setReviews] = useState<Reviews>({});
   const [isTeacher, setIsTeacher] = useState(false);
   const [screen, setScreen] = useState<Screen>({ name: 'books' });
 
@@ -38,6 +40,7 @@ export default function App() {
       const data = await backend.load(fromUrl.lang, fromUrl.at);
       setLang(data.lang);
       setProgress(data.progress);
+      setReviews(data.reviews);
       setIsTeacher(data.isTeacher);
       setStatus('ready');
     } catch (error) {
@@ -67,11 +70,32 @@ export default function App() {
       return list.includes(word) ? prev : { ...prev, [key]: [...list, word] };
     });
     backend.wordLearned(book, unit, word, mistakes);
+
+    // Последнее слово юнита: сервер ставит юнит на повторение с сегодняшнего дня. Показываем план сразу.
+    const learned = new Set([...(progress[key] ?? []), word]);
+    if (getUnitWords(book, unit).every((w) => learned.has(w.en))) {
+      setReviews((prev) =>
+        prev[key]
+          ? prev
+          : { ...prev, [key]: { completedOn: todayInTashkent(), stage: 0, closed: false, disabled: false } },
+      );
+    }
   };
 
   const resetUnit = (book: number, unit: number) => {
-    setProgress((prev) => ({ ...prev, [progressKey(book, unit)]: [] }));
+    const key = progressKey(book, unit);
+    setProgress((prev) => ({ ...prev, [key]: [] }));
+    setReviews((prev) => {
+      const { [key]: _removed, ...rest } = prev;
+      return rest;
+    });
     backend.resetUnit(book, unit);
+  };
+
+  const setReviewsEnabled = (book: number, unit: number, enabled: boolean) => {
+    const key = progressKey(book, unit);
+    setReviews((prev) => (prev[key] ? { ...prev, [key]: { ...prev[key], disabled: !enabled } } : prev));
+    backend.setReviewsEnabled(book, unit, enabled);
   };
 
   if (status === 'loading') {
@@ -126,6 +150,7 @@ export default function App() {
           t={t}
           book={screen.book}
           progress={progress}
+          reviews={reviews}
           onBack={() => setScreen({ name: 'books' })}
           onOpen={(unit) => setScreen({ name: 'lesson', book: screen.book, unit })}
         />
@@ -139,6 +164,8 @@ export default function App() {
           unit={screen.unit}
           words={lessonWords}
           learned={progress[progressKey(screen.book, screen.unit)] ?? []}
+          review={reviews[progressKey(screen.book, screen.unit)] ?? null}
+          onReviewsEnabled={(enabled) => setReviewsEnabled(screen.book, screen.unit, enabled)}
           onLearned={(word, mistakes) => learnWord(screen.book, screen.unit, word, mistakes)}
           onReset={() => resetUnit(screen.book, screen.unit)}
           onExit={() => setScreen({ name: 'units', book: screen.book })}

@@ -1,6 +1,27 @@
 import { createHash } from 'node:crypto';
 import { Bot, InlineKeyboard } from 'grammy';
 import type { BotFullInfo } from 'grammy/types';
+import { getUnitWords } from '../shared/words/index.js';
+import { db, hasDatabaseUrl } from './db.js';
+import {
+  answerFeedback,
+  firstQuestion,
+  parseAnswerData,
+  parseStartData,
+  QUIZ_TEXTS,
+  questionMessage,
+  summaryMessage,
+  type QuizState,
+} from './quiz.js';
+import {
+  addMissingCompletedUnits,
+  addMistake,
+  dueReviews,
+  finishReview,
+  openReviews,
+  studentLang,
+  todayInTashkent,
+} from './reviews.js';
 
 // Весь бот. Работает и на сервере (api/bot.ts, вебхук), и на компьютере (bot/, для разработки).
 
@@ -96,6 +117,81 @@ export function createBot(token: string, { webAppUrl, botInfo }: BotOptions): Bo
     await ctx.editMessageText(`${t.chosen}\n${t.pressButton}`, {
       reply_markup: new InlineKeyboard().webApp(t.open, url),
     });
+  });
+
+  // ---------- Повторение юнитов (тексты и кнопки — в quiz.ts) ----------
+
+  // /review — повторить сейчас. Если по плану ничего нет, бот даёт дополнительное повторение.
+  bot.command('review', async (ctx) => {
+    if (!ctx.from) return;
+    const fallback: Lang = ctx.from.language_code === 'ru' ? 'ru' : 'uz';
+    if (!hasDatabaseUrl()) {
+      await ctx.reply(QUIZ_TEXTS[fallback].unavailable);
+      return;
+    }
+    const sql = db();
+    const lang = (await studentLang(sql, ctx.from.id)) ?? fallback;
+    // Юниты, выученные до появления повторений, тоже встают на повторение.
+    await addMissingCompletedUnits(sql, ctx.from.id);
+    // Первым идёт юнит, повторение которого наступило раньше всех.
+    const [review] = await openReviews(sql, ctx.from.id);
+    if (!review) {
+      await ctx.reply(QUIZ_TEXTS[lang].nothing);
+      return;
+    }
+    const message = await firstQuestion(sql, ctx.from.id, lang, review.book, review.unit);
+    await ctx.reply(message.text, { parse_mode: 'HTML', reply_markup: message.reply_markup });
+  });
+
+  // Ответ на вопрос.
+  bot.callbackQuery(/^r:/, async (ctx) => {
+    const answer = parseAnswerData(ctx.callbackQuery.data);
+    if (!answer || !hasDatabaseUrl()) {
+      await ctx.answerCallbackQuery();
+      return;
+    }
+    const { pos, chosen } = answer;
+    const correct = chosen === answer.ids[pos];
+    const state: QuizState = {
+      lang: answer.lang,
+      book: answer.book,
+      unit: answer.unit,
+      ids: answer.ids,
+      wrong: correct ? answer.wrong : answer.wrong | (1 << pos),
+    };
+    await ctx.answerCallbackQuery({ text: answerFeedback(state, pos, correct) });
+
+    const sql = db();
+    const studentId = ctx.from.id;
+    if (!correct) {
+      const word = getUnitWords(state.book, state.unit)[state.ids[pos]];
+      await addMistake(sql, studentId, state.book, state.unit, word.en);
+    }
+
+    if (pos + 1 < state.ids.length) {
+      const message = questionMessage(state, pos + 1);
+      await ctx.editMessageText(message.text, { parse_mode: 'HTML', reply_markup: message.reply_markup });
+      return;
+    }
+
+    // Последний ответ: засчитываем повторение и предлагаем следующий юнит, если его пора повторить.
+    const today = todayInTashkent();
+    const result = await finishReview(sql, studentId, state.book, state.unit, today);
+    const nextDue =
+      (await dueReviews(sql, studentId, today)).find((r) => r.book !== state.book || r.unit !== state.unit) ?? null;
+    const message = summaryMessage(state, result, nextDue);
+    await ctx.editMessageText(message.text, { parse_mode: 'HTML', reply_markup: message.reply_markup });
+  });
+
+  // Кнопка «▶️ следующий юнит» под итогом повторения.
+  bot.callbackQuery(/^s:/, async (ctx) => {
+    const start = parseStartData(ctx.callbackQuery.data);
+    await ctx.answerCallbackQuery();
+    if (!start || !hasDatabaseUrl()) return;
+    // Убираем кнопку, чтобы двойное нажатие не начало повторение дважды.
+    await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }).catch(() => undefined);
+    const message = await firstQuestion(db(), ctx.from.id, start.lang, start.book, start.unit);
+    await ctx.reply(message.text, { parse_mode: 'HTML', reply_markup: message.reply_markup });
   });
 
   return bot;

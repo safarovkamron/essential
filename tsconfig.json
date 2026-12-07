@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["api", "server", "db"]
+  "include": ["api", "server", "db", "shared"]
 }

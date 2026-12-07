@@ -6,6 +6,7 @@ export async function GET(): Promise<Response> {
   const result: Record<string, unknown> = {
     region: process.env.VERCEL_REGION ?? null,
     botToken: Boolean(process.env.BOT_TOKEN),
+    cronSecret: Boolean(process.env.CRON_SECRET),
     databaseUrl: hasDatabaseUrl(),
   };
 

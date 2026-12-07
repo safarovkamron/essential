@@ -2,5 +2,6 @@
   "regions": ["fra1"],
   "installCommand": "npm install && npm install --prefix app",
   "buildCommand": "npm run db:migrate && npm run build --prefix app",
-  "outputDirectory": "app/dist"
+  "outputDirectory": "app/dist",
+  "crons": [{ "path": "/api/cron/reminders", "schedule": "0 16 * * *" }]
 }

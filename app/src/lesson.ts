@@ -1,4 +1,4 @@
-import type { Word } from './data/types';
+import type { Word } from './data';
 
 /**
  * Этапы, которые проходит каждое слово:

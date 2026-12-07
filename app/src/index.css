@@ -337,6 +337,68 @@ h1 {
   gap: 0;
 }
 
+/* ---------- Повторение юнита (на экране «юнит выучен») ---------- */
+
+.review-card {
+  width: 100%;
+  max-width: 400px;
+  margin-top: 8px;
+  padding: 14px 14px 4px;
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.review-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.review-text {
+  margin: 6px 0 12px;
+  font-size: 15px;
+  color: var(--hint);
+}
+
+.review-dates {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.review-dates li {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.review-dates li.done {
+  border-color: transparent;
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.review-dates li.next {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.review-card .btn {
+  min-height: 44px;
+  margin-top: 4px;
+  font-size: 15px;
+}
+
+.review-card.closed {
+  padding-bottom: 14px;
+}
+
 .lesson-bottom {
   display: flex;
   flex-direction: column;

@@ -1,0 +1,216 @@
+import { InlineKeyboard } from 'grammy';
+import { getUnitWords, translation, type Word } from '../shared/words/index.js';
+import type { Sql } from './db.js';
+import { pickHardWords, REVIEW_COUNT, shuffle, type ReviewResult, type UnitReview } from './reviews.js';
+
+// Повторение в чате: тексты сообщений и кнопки. Работа с базой — в reviews.ts.
+//
+// Всё, что нужно для следующего вопроса, хранится в самой кнопке (callback_data, до 64 байт):
+//   r:<язык>:<книга>:<юнит>:<номера слов через точку>:<номер вопроса>:<ошибки>:<выбранное слово>
+// «ошибки» — битовая маска: бит i = 1, если на вопрос i ответ был неверный.
+// Поэтому на правильный ответ бот отвечает, не обращаясь к базе.
+
+export type Lang = 'uz' | 'ru';
+
+const MONTHS: Record<Lang, string[]> = {
+  uz: ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'],
+  ru: ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'],
+};
+
+/** '2026-12-15' → «15-dekabr» / «15 декабря». */
+export function formatDate(date: string, lang: Lang): string {
+  const [, month, day] = date.split('-').map(Number);
+  const name = MONTHS[lang][month - 1];
+  return lang === 'uz' ? `${day}-${name}` : `${day} ${name}`;
+}
+
+export const QUIZ_TEXTS = {
+  uz: {
+    title: (name: string) => `🔁 <b>Takrorlash: ${name}</b>`,
+    hardWords: (count: number) => `${count} ta qiyin so'z`,
+    chooseTranslation: 'Tarjimasini tanlang:',
+    chooseEnglish: 'Inglizchasini tanlang:',
+    correct: "✅ To'g'ri!",
+    wrong: (answer: string) => `❌ To'g'ri javob: ${answer}`,
+    score: (right: number, total: number) => `Natija: ${right}/${total}`,
+    passed: (stage: number, next: string) => `Takrorlash ${stage}/${REVIEW_COUNT} bajarildi. Keyingisi: ${next}.`,
+    closed: (unit: number) => `🏆 Barcha ${REVIEW_COUNT} ta takrorlash bajarildi. Unit ${unit} yopildi!`,
+    extra: (next: string) => `Bu qo'shimcha takrorlash edi. Rejadagi keyingisi: ${next}.`,
+    alsoDue: (name: string) => `Yana takrorlash kerak: ${name}`,
+    nothing:
+      "Hozircha takrorlash yo'q. Unitning barcha so'zlarini ilovada o'rganing — keyin bot ularni takrorlashni eslatadi.",
+    unavailable: 'Takrorlash hozircha ishlamayapti.',
+  },
+  ru: {
+    title: (name: string) => `🔁 <b>Повторение: ${name}</b>`,
+    hardWords: (count: number) => `Трудных слов: ${count}`,
+    chooseTranslation: 'Выберите перевод:',
+    chooseEnglish: 'Выберите английское слово:',
+    correct: '✅ Правильно!',
+    wrong: (answer: string) => `❌ Правильно: ${answer}`,
+    score: (right: number, total: number) => `Результат: ${right} из ${total}`,
+    passed: (stage: number, next: string) => `Повторение ${stage} из ${REVIEW_COUNT} пройдено. Следующее — ${next}.`,
+    closed: (unit: number) => `🏆 Все ${REVIEW_COUNT} повторений пройдены. Unit ${unit} закрыт!`,
+    extra: (next: string) => `Это было дополнительное повторение. Следующее по плану — ${next}.`,
+    alsoDue: (name: string) => `Ещё нужно повторить: ${name}`,
+    nothing: 'Пока нечего повторять. Выучите все слова юнита в приложении — потом бот напомнит их повторить.',
+    unavailable: 'Повторение пока не работает.',
+  },
+} satisfies Record<Lang, unknown>;
+
+export function unitName(book: number, unit: number): string {
+  return `Essential ${book} · Unit ${unit}`;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/** Состояние повторения: какие слова спрашиваем и где ученик ошибся. */
+export interface QuizState {
+  lang: Lang;
+  book: number;
+  unit: number;
+  /** Номера слов в списке юнита. */
+  ids: number[];
+  /** Битовая маска ошибок по номерам вопросов. */
+  wrong: number;
+}
+
+export interface Answer extends QuizState {
+  /** Номер вопроса, на который ответили. */
+  pos: number;
+  /** Номер выбранного слова в списке юнита. */
+  chosen: number;
+}
+
+export function answerData(answer: Answer): string {
+  const { lang, book, unit, ids, pos, wrong, chosen } = answer;
+  return `r:${lang}:${book}:${unit}:${ids.join('.')}:${pos}:${wrong}:${chosen}`;
+}
+
+const ANSWER_RE = /^r:(uz|ru):(\d{1,2}):(\d{1,2}):(\d{1,3}(?:\.\d{1,3}){0,9}):(\d{1,2}):(\d{1,4}):(\d{1,3})$/;
+
+/** Разбирает нажатую кнопку. null — кнопка устарела (например, слова юнита изменились). */
+export function parseAnswerData(data: string): Answer | null {
+  const match = ANSWER_RE.exec(data);
+  if (!match) return null;
+  const [, lang, book, unit, ids, pos, wrong, chosen] = match;
+  const answer: Answer = {
+    lang: lang as Lang,
+    book: Number(book),
+    unit: Number(unit),
+    ids: ids.split('.').map(Number),
+    pos: Number(pos),
+    wrong: Number(wrong),
+    chosen: Number(chosen),
+  };
+  const count = getUnitWords(answer.book, answer.unit).length;
+  const valid =
+    answer.ids.every((id) => id < count) && answer.pos < answer.ids.length && answer.chosen < count;
+  return valid ? answer : null;
+}
+
+export function startData(lang: Lang, book: number, unit: number): string {
+  return `s:${lang}:${book}:${unit}`;
+}
+
+export function parseStartData(data: string): { lang: Lang; book: number; unit: number } | null {
+  const match = /^s:(uz|ru):(\d{1,2}):(\d{1,2})$/.exec(data);
+  if (!match) return null;
+  const result = { lang: match[1] as Lang, book: Number(match[2]), unit: Number(match[3]) };
+  return getUnitWords(result.book, result.unit).length > 0 ? result : null;
+}
+
+export interface QuizMessage {
+  text: string;
+  reply_markup?: InlineKeyboard;
+}
+
+function answeredLines(state: QuizState, words: Word[], count: number): string[] {
+  return state.ids.slice(0, count).map((id, pos) => {
+    const word = words[id];
+    const mark = state.wrong & (1 << pos) ? '❌' : '✅';
+    return `${mark} ${escapeHtml(word.en)} — ${escapeHtml(translation(word, state.lang))}`;
+  });
+}
+
+/** Чётные вопросы: английское слово → перевод. Нечётные: перевод → английское слово. */
+function asksEnglish(pos: number): boolean {
+  return pos % 2 === 1;
+}
+
+/** Сообщение с вопросом номер `pos`: над ним — уже отвеченные вопросы с ✅/❌. */
+export function questionMessage(state: QuizState, pos: number, random: () => number = Math.random): QuizMessage {
+  const t = QUIZ_TEXTS[state.lang];
+  const words = getUnitWords(state.book, state.unit);
+  const targetId = state.ids[pos];
+  const target = words[targetId];
+  const toEnglish = asksEnglish(pos);
+
+  const lines = [t.title(unitName(state.book, state.unit)), t.hardWords(state.ids.length), ''];
+  if (pos > 0) lines.push(...answeredLines(state, words, pos), '');
+  const shown = toEnglish ? translation(target, state.lang) : target.en;
+  lines.push(`<b>${pos + 1}/${state.ids.length}</b> · <b>${escapeHtml(shown)}</b>`);
+  lines.push(toEnglish ? t.chooseEnglish : t.chooseTranslation);
+
+  // Правильный ответ и до трёх неправильных из того же юнита.
+  const others = shuffle(
+    words.map((_, id) => id).filter((id) => id !== targetId),
+    random,
+  ).slice(0, 3);
+  const options = shuffle([targetId, ...others], random);
+
+  const keyboard = new InlineKeyboard();
+  for (const id of options) {
+    const label = toEnglish ? words[id].en : translation(words[id], state.lang);
+    keyboard.text(label, answerData({ ...state, pos, chosen: id })).row();
+  }
+  return { text: lines.join('\n'), reply_markup: keyboard };
+}
+
+/** Начало повторения юнита: выбирает трудные слова ученика и задаёт первый вопрос. */
+export async function firstQuestion(
+  sql: Sql,
+  studentId: number | string,
+  lang: Lang,
+  book: number,
+  unit: number,
+): Promise<QuizMessage> {
+  const ids = await pickHardWords(sql, studentId, book, unit);
+  return questionMessage({ lang, book, unit, ids, wrong: 0 }, 0);
+}
+
+/** Всплывающая подсказка после ответа. */
+export function answerFeedback(state: QuizState, pos: number, correct: boolean): string {
+  const t = QUIZ_TEXTS[state.lang];
+  if (correct) return t.correct;
+  const word = getUnitWords(state.book, state.unit)[state.ids[pos]];
+  return t.wrong(asksEnglish(pos) ? word.en : translation(word, state.lang));
+}
+
+/** Итог повторения и, если есть, кнопка следующего юнита, который пора повторить. */
+export function summaryMessage(state: QuizState, result: ReviewResult | null, nextDue: UnitReview | null): QuizMessage {
+  const t = QUIZ_TEXTS[state.lang];
+  const words = getUnitWords(state.book, state.unit);
+  const total = state.ids.length;
+  const mistakes = state.ids.filter((_, pos) => state.wrong & (1 << pos)).length;
+  const right = total - mistakes;
+  const emoji = mistakes === 0 ? ' 🎉' : right * 2 >= total ? ' 👍' : ' 💪';
+
+  const lines = [t.title(unitName(state.book, state.unit)), '', ...answeredLines(state, words, total), ''];
+  lines.push(`<b>${t.score(right, total)}</b>${emoji}`);
+  if (result) {
+    if (result.closed) lines.push(t.closed(state.unit));
+    else if (result.nextOn && result.counted) lines.push(t.passed(result.stage, formatDate(result.nextOn, state.lang)));
+    else if (result.nextOn) lines.push(t.extra(formatDate(result.nextOn, state.lang)));
+  }
+
+  if (!nextDue) return { text: lines.join('\n') };
+  const name = unitName(nextDue.book, nextDue.unit);
+  lines.push('', t.alsoDue(name));
+  return {
+    text: lines.join('\n'),
+    reply_markup: new InlineKeyboard().text(`▶️ ${name}`, startData(state.lang, nextDue.book, nextDue.unit)),
+  };
+}

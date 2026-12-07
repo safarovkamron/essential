@@ -1,4 +1,4 @@
-import type { RawWord } from './types';
+import type { RawWord } from './types.js';
 
 // Essential 1.
 // Чтобы добавить юнит, допишите ниже его номер и список слов, как у Unit 1:

@@ -13,9 +13,24 @@ export interface StudentInfo {
   lastSeenAt: string;
 }
 
+/** Повторение выученного юнита в боте. */
+export interface ReviewInfo {
+  /** Когда выучены все слова: '2026-12-07'. */
+  completedOn: string;
+  /** Сколько повторений пройдено (0–5). */
+  stage: number;
+  closed: boolean;
+  /** Ученик отключил повторения этого юнита. */
+  disabled: boolean;
+}
+
+/** Ключ юнита (progressKey) → его повторение. */
+export type Reviews = Record<string, ReviewInfo>;
+
 export interface LoadResult {
   lang: Lang | null;
   progress: Progress;
+  reviews: Reviews;
   isTeacher: boolean;
 }
 
@@ -26,6 +41,7 @@ export interface Backend {
   setLang(lang: Lang): void;
   wordLearned(book: number, unit: number, word: string, mistakes: number): void;
   resetUnit(book: number, unit: number): void;
+  setReviewsEnabled(book: number, unit: number, enabled: boolean): void;
   /** Только для учителя. */
   loadStudents(): Promise<StudentInfo[]>;
 }
@@ -70,6 +86,7 @@ function send(method: string, path: string, body?: unknown, attempt = 1) {
 interface MeResponse {
   lang: unknown;
   learned: { book: number; unit: number; word: string }[];
+  reviews?: ({ book: number; unit: number } & ReviewInfo)[];
   isTeacher?: boolean;
 }
 
@@ -81,11 +98,21 @@ const serverBackend: Backend = {
     for (const { book, unit, word } of data.learned) {
       (progress[progressKey(book, unit)] ??= []).push(word);
     }
-    return { lang: isLang(data.lang) ? data.lang : null, progress, isTeacher: data.isTeacher === true };
+    const reviews: Reviews = {};
+    for (const { book, unit, completedOn, stage, closed, disabled } of data.reviews ?? []) {
+      reviews[progressKey(book, unit)] = { completedOn, stage, closed, disabled };
+    }
+    return {
+      lang: isLang(data.lang) ? data.lang : null,
+      progress,
+      reviews,
+      isTeacher: data.isTeacher === true,
+    };
   },
   setLang: (lang) => send('PATCH', '/api/me', { lang }),
   wordLearned: (book, unit, word, mistakes) => send('POST', '/api/progress', { book, unit, word, mistakes }),
   resetUnit: (book, unit) => send('DELETE', `/api/progress?book=${book}&unit=${unit}`),
+  setReviewsEnabled: (book, unit, enabled) => send('PATCH', '/api/reviews', { book, unit, enabled }),
   async loadStudents() {
     const data = (await call('GET', '/api/students')) as { students: StudentInfo[] };
     return data.students;
@@ -143,7 +170,8 @@ const localBackend: Backend = {
       progress[key] = parseList(readLocal(key));
     }
     const lang = readLocal('lang');
-    return { lang: isLang(lang) ? lang : null, progress, isTeacher: demoTeacher };
+    // Повторения присылает бот, поэтому в обычном браузере их нет.
+    return { lang: isLang(lang) ? lang : null, progress, reviews: {}, isTeacher: demoTeacher };
   },
   async loadStudents() {
     return demoTeacher ? DEMO_STUDENTS : [];
@@ -155,6 +183,7 @@ const localBackend: Backend = {
     if (!list.includes(word)) writeLocal(key, JSON.stringify([...list, word]));
   },
   resetUnit: (book, unit) => writeLocal(progressKey(book, unit), '[]'),
+  setReviewsEnabled: () => {},
 };
 
 export const backend: Backend = inTelegram ? serverBackend : localBackend;

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { ReviewInfo } from '../backend';
 import ProgressBar from '../components/ProgressBar';
+import ReviewPlan from '../components/ReviewPlan';
 import SpeakButton from '../components/SpeakButton';
 import { translation, type Word } from '../data';
 import type { Lang, Strings } from '../i18n';
@@ -14,7 +16,7 @@ import {
   type Task,
 } from '../lesson';
 import { speak } from '../speech';
-import { haptic } from '../tg';
+import { haptic, inTelegram } from '../tg';
 
 /** Сколько ждать после правильного ответа перед следующим вопросом. */
 const CORRECT_DELAY_MS = 700;
@@ -35,13 +37,27 @@ interface Props {
   unit: number;
   words: Word[];
   learned: string[];
+  /** Повторение юнита в боте (есть, когда все слова выучены). */
+  review: ReviewInfo | null;
   /** Слово выучено; mistakes — сколько раз ученик ошибся в нём за урок. */
   onLearned: (word: string, mistakes: number) => void;
   onReset: () => void;
+  onReviewsEnabled: (enabled: boolean) => void;
   onExit: () => void;
 }
 
-export default function LessonScreen({ t, lang, unit, words, learned, onLearned, onReset, onExit }: Props) {
+export default function LessonScreen({
+  t,
+  lang,
+  unit,
+  words,
+  learned,
+  review,
+  onLearned,
+  onReset,
+  onReviewsEnabled,
+  onExit,
+}: Props) {
   const [learnedSet, setLearnedSet] = useState(
     () => new Set(learned.filter((en) => words.some((w) => w.en === en))),
   );
@@ -116,6 +132,8 @@ export default function LessonScreen({ t, lang, unit, words, learned, onLearned,
             <div className="emoji">🎉</div>
             <h1>{t.wellDone}</h1>
             <p className="hint">{t.unitDone(unit)}</p>
+            {/* Повторения присылает бот, поэтому в обычном браузере плана нет. */}
+            {inTelegram && review && <ReviewPlan t={t} review={review} onEnabled={onReviewsEnabled} />}
           </div>
           <div className="lesson-bottom">
             <button className="btn primary" onClick={onExit}>
