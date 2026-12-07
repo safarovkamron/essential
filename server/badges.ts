@@ -68,7 +68,7 @@ export interface BadgeEvent {
   streak: Streak;
 }
 
-export function badgeKey(id: BadgeId, tier: number | null = null, unique = ''): string {
+function badgeKey(id: BadgeId, tier: number | null = null, unique = ''): string {
   return `badge:${id}:${tier ?? ''}:${unique}`;
 }
 
