@@ -1,4 +1,6 @@
 import { InlineKeyboard } from 'grammy';
+import { badgeDef, badgeTitle } from '../shared/badges.js';
+import type { Gain } from '../shared/stats.js';
 import { translation, type Word } from '../shared/words/index.js';
 import type { Sql } from './db.js';
 import { pickHardWords, REVIEW_COUNT, shuffle, type ReviewResult, type UnitReview } from './reviews.js';
@@ -42,6 +44,11 @@ export const QUIZ_TEXTS = {
     nothing:
       "Hozircha takrorlash yo'q. Unitning barcha so'zlarini ilovada o'rganing — keyin bot ularni takrorlashni eslatadi.",
     unavailable: 'Takrorlash hozircha ishlamayapti.',
+    xp: (xp: number) => `+${xp} ⭐ tajriba`,
+    goalMet: '🎯 Kunlik maqsad bajarildi!',
+    level: (level: number) => `⭐ Yangi daraja: ${level}!`,
+    badge: (title: string) => `🏅 Yangi nishon: ${title}`,
+    secret: (title: string) => `✨ Maxfiy nishon: ${title}!`,
   },
   ru: {
     title: (name: string) => `🔁 <b>Повторение: ${name}</b>`,
@@ -58,6 +65,11 @@ export const QUIZ_TEXTS = {
     lastReminder: '🔕 Если не ответите, это напоминание будет последним. Вернуться можно в любой момент: /review',
     nothing: 'Пока нечего повторять. Выучите все слова юнита в приложении — потом бот напомнит их повторить.',
     unavailable: 'Повторение пока не работает.',
+    xp: (xp: number) => `+${xp} ⭐ опыта`,
+    goalMet: '🎯 Цель дня выполнена!',
+    level: (level: number) => `⭐ Новый уровень: ${level}!`,
+    badge: (title: string) => `🏅 Новый значок: ${title}`,
+    secret: (title: string) => `✨ Секретный значок: ${title}!`,
   },
 } satisfies Record<Lang, unknown>;
 
@@ -203,12 +215,31 @@ export function answerFeedback(state: QuizState, words: Word[], pos: number, cor
   return t.wrong(asksEnglish(pos) ? word.en : translation(word, state.lang));
 }
 
-/** Итог повторения и, если есть, кнопка следующего юнита, который пора повторить. */
+/**
+ * Что ученик получил за повторение — строками в том же сообщении (отдельных сообщений бот не шлёт):
+ * опыт, цель дня, новый уровень, значки.
+ */
+function gainLines(gain: Gain, lang: Lang): string[] {
+  const t = QUIZ_TEXTS[lang];
+  const lines: string[] = [];
+  if (gain.xp > 0) lines.push(t.xp(gain.xp));
+  if (gain.goalMet) lines.push(t.goalMet);
+  if (gain.level !== null) lines.push(t.level(gain.level));
+  for (const badge of gain.badges) {
+    const title = badgeTitle(badge.id, badge.tier, lang);
+    const count = badgeDef(badge.id).repeatable && badge.count > 1 ? ` ×${badge.count}` : '';
+    lines.push(badge.from ? t.secret(title) : t.badge(`${title}${count}`));
+  }
+  return lines;
+}
+
+/** Итог повторения: ответы, результат, награды и, если есть, кнопка следующего юнита, который пора повторить. */
 export function summaryMessage(
   state: QuizState,
   words: Word[],
   result: ReviewResult | null,
   nextDue: UnitReview | null,
+  gain: Gain | null = null,
 ): QuizMessage {
   const t = QUIZ_TEXTS[state.lang];
   const total = state.ids.length;
@@ -223,6 +254,8 @@ export function summaryMessage(
     else if (result.nextOn && result.counted) lines.push(t.passed(result.stage, formatDate(result.nextOn, state.lang)));
     else if (result.nextOn) lines.push(t.extra(formatDate(result.nextOn, state.lang)));
   }
+  const rewards = gain ? gainLines(gain, state.lang) : [];
+  if (rewards.length > 0) lines.push('', ...rewards.map(escapeHtml));
 
   if (!nextDue) return { text: lines.join('\n') };
   const name = unitName(nextDue.book, nextDue.unit);

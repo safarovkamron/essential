@@ -61,7 +61,8 @@ async function addActivity(
   `;
 }
 
-async function loadStreak(q: Query, studentId: Id, today: string): Promise<Streak> {
+/** Серия ученика на сегодня. */
+export async function loadStreak(q: Query, studentId: Id, today: string): Promise<Streak> {
   const rows = await q<{ day: string }[]>`
     select day::text as day from daily_activity
     where telegram_id = ${studentId}

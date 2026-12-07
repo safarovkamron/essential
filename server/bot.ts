@@ -76,6 +76,13 @@ export function appUrl(base: string, lang: Lang): string {
   return url.toString();
 }
 
+/** Адрес приложения на сервере: из настройки WEBAPP_URL, иначе основной адрес сайта на Vercel. */
+export function webAppBaseUrl(request: Request): string {
+  if (process.env.WEBAPP_URL) return process.env.WEBAPP_URL;
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  return `https://${new URL(request.url).host}`;
+}
+
 /**
  * Секрет вебхука: Telegram присылает его с каждым сообщением, а сервер сверяет.
  * Получается из токена бота, поэтому отдельная настройка не нужна.
@@ -229,12 +236,16 @@ export function createBot(token: string, { webAppUrl, botInfo, downloadFile }: B
     // Опыт, монеты и день в серии. Если тут что-то сломается, итог повторения ученик всё равно увидит.
     const right = state.ids.filter((_, i) => !(state.wrong & (1 << i))).length;
     const total = state.ids.length;
-    await recordReview(sql, studentId, { book: state.book, unit: state.unit, right, total, result }, now).catch(
-      (error) => console.error('Награда за повторение не записана:', error),
+    const gain = await recordReview(sql, studentId, { book: state.book, unit: state.unit, right, total, result }, now).catch(
+      (error) => {
+        console.error('Награда за повторение не записана:', error);
+        return null;
+      },
     );
     const nextDue =
       (await dueReviews(sql, studentId, today)).find((r) => r.book !== state.book || r.unit !== state.unit) ?? null;
-    const message = summaryMessage(state, words, result, nextDue);
+    // Награды — строками в итоге: цель дня, новый уровень, значки.
+    const message = summaryMessage(state, words, result, nextDue, gain);
     await ctx.editMessageText(message.text, { parse_mode: 'HTML', reply_markup: message.reply_markup });
   });
 
