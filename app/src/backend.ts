@@ -1,4 +1,4 @@
-import { progressKey, unitsWithWords, type Progress } from './data';
+import { progressKey, type Progress, type WordRow } from './data';
 import { isLang, type Lang } from './i18n';
 import { inTelegram, tg } from './tg';
 
@@ -54,6 +54,17 @@ function parseList(value: string | null): string[] {
   } catch {
     return [];
   }
+}
+
+/**
+ * Слова всех юнитов. Их загружает учитель, поэтому они всегда приходят с сервера —
+ * и в Telegram, и в обычном браузере (при запуске на компьютере — с основного сайта, см. vite.config.ts).
+ */
+export async function loadWords(): Promise<WordRow[]> {
+  const response = await fetch('/api/words');
+  if (!response.ok) throw new Error(`GET /api/words: ${response.status}`);
+  const data = (await response.json()) as { words: WordRow[] };
+  return data.words;
 }
 
 // ---------- В Telegram: данные на сервере ----------
@@ -129,6 +140,14 @@ function readLocal(key: string): string | null {
   }
 }
 
+function localKeys(): string[] {
+  try {
+    return Object.keys(localStorage);
+  } catch {
+    return [];
+  }
+}
+
 function writeLocal(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
@@ -165,9 +184,8 @@ const localBackend: Backend = {
   async load(urlLang) {
     if (urlLang) writeLocal('lang', urlLang);
     const progress: Progress = {};
-    for (const { book, unit } of unitsWithWords()) {
-      const key = progressKey(book, unit);
-      progress[key] = parseList(readLocal(key));
+    for (const key of localKeys()) {
+      if (/^p_\d+_\d+$/.test(key)) progress[key] = parseList(readLocal(key));
     }
     const lang = readLocal('lang');
     // Повторения присылает бот, поэтому в обычном браузере их нет.

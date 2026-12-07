@@ -9,7 +9,9 @@
   },
   "dependencies": {
     "grammy": "^1.48.0",
-    "postgres": "^4.1.1"
+    "postgres": "^4.1.1",
+    "read-excel-file": "^9.3.24",
+    "write-excel-file": "^4.1.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

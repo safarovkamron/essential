@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { todayInTashkent } from '../../shared/schedule.js';
-import { backend, type Reviews } from './backend';
-import { getUnitWords, progressKey, type Progress } from './data';
+import { backend, loadWords, type Reviews } from './backend';
+import { getUnitWords, progressKey, setWords, type Progress } from './data';
 import { isLang, STRINGS, type Lang } from './i18n';
 import BooksScreen from './screens/BooksScreen';
 import LanguageScreen from './screens/LanguageScreen';
@@ -37,7 +37,8 @@ export default function App() {
     setStatus('loading');
     try {
       const fromUrl = languageFromUrl();
-      const data = await backend.load(fromUrl.lang, fromUrl.at);
+      const [words, data] = await Promise.all([loadWords(), backend.load(fromUrl.lang, fromUrl.at)]);
+      setWords(words);
       setLang(data.lang);
       setProgress(data.progress);
       setReviews(data.reviews);

@@ -1,6 +1,7 @@
 import { addDays, REVIEW_COUNT, REVIEW_DAYS, reviewDate } from '../shared/schedule.js';
-import { getUnitWords } from '../shared/words/index.js';
+import type { Dictionary } from '../shared/words/index.js';
 import type { Sql } from './db.js';
+import { loadDictionary } from './words.js';
 
 // Повторение юнитов: работа с базой. Расписание — в shared/schedule.ts, сообщения бота — в quiz.ts.
 
@@ -43,7 +44,7 @@ export async function markUnitCompleted(
   unit: number,
   today: string,
 ): Promise<boolean> {
-  const words = getUnitWords(book, unit);
+  const words = (await loadDictionary(sql)).unitWords(book, unit);
   if (words.length === 0) return false;
 
   const rows = await sql<{ word: string }[]>`
@@ -78,9 +79,10 @@ export async function addMissingCompletedUnits(sql: Sql, studentId: number | str
     group by p.telegram_id, p.book, p.unit
   `;
 
+  const dictionary = await loadDictionary(sql);
   let added = 0;
   for (const row of rows) {
-    const words = getUnitWords(row.book, row.unit);
+    const words = dictionary.unitWords(row.book, row.unit);
     const learned = new Set(row.words);
     if (words.length === 0 || !words.every((word) => learned.has(word.en))) continue;
     const result = await sql`
@@ -100,15 +102,16 @@ export async function openReviews(sql: Sql, studentId: number | string): Promise
     from unit_reviews
     where telegram_id = ${studentId} and closed_at is null and disabled_at is null
   `;
+  const dictionary = await loadDictionary(sql);
   return rows
     .map((row) => ({ book: row.book, unit: row.unit, completedOn: row.completed_on, stage: row.stage }))
-    .filter(hasWords)
+    .filter((review) => hasWords(dictionary, review))
     .sort(byNextReview);
 }
 
 /** Юнит, из которого убрали все слова, повторять не из чего. */
-function hasWords(review: UnitReview): boolean {
-  return getUnitWords(review.book, review.unit).length > 0;
+function hasWords(dictionary: Dictionary, review: UnitReview): boolean {
+  return dictionary.unitWords(review.book, review.unit).length > 0;
 }
 
 /** Сначала юниты, повторение которых наступило раньше. */
@@ -133,7 +136,7 @@ export async function pickHardWords(
   unit: number,
   random: () => number = Math.random,
 ): Promise<number[]> {
-  const words = getUnitWords(book, unit);
+  const words = (await loadDictionary(sql)).unitWords(book, unit);
   const rows = await sql<{ word: string; mistakes: number }[]>`
     select word, mistakes from word_progress where telegram_id = ${studentId} and book = ${book} and unit = ${unit}
   `;
@@ -243,10 +246,11 @@ export async function claimDueReminders(sql: Sql, today: string): Promise<DueStu
               r.book, r.unit, r.completed_on::text as completed_on, r.stage
   `;
 
+  const dictionary = await loadDictionary(sql);
   const students = new Map<string, DueStudent>();
   for (const row of rows) {
     const review = { book: row.book, unit: row.unit, completedOn: row.completed_on, stage: row.stage };
-    if (!hasWords(review)) continue;
+    if (!hasWords(dictionary, review)) continue;
     let student = students.get(row.telegram_id);
     if (!student) {
       student = { studentId: row.telegram_id, lang: row.lang, unanswered: row.unanswered, reviews: [] };

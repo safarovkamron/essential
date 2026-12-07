@@ -1,14 +1,15 @@
 import { InlineKeyboard } from 'grammy';
-import { getUnitWords, translation, type Word } from '../shared/words/index.js';
+import { translation, type Word } from '../shared/words/index.js';
 import type { Sql } from './db.js';
 import { pickHardWords, REVIEW_COUNT, shuffle, type ReviewResult, type UnitReview } from './reviews.js';
+import { loadDictionary } from './words.js';
 
 // Повторение в чате: тексты сообщений и кнопки. Работа с базой — в reviews.ts.
 //
 // Всё, что нужно для следующего вопроса, хранится в самой кнопке (callback_data, до 64 байт):
 //   r:<язык>:<книга>:<юнит>:<номера слов через точку>:<номер вопроса>:<ошибки>:<выбранное слово>
 // «ошибки» — битовая маска: бит i = 1, если на вопрос i ответ был неверный.
-// Поэтому на правильный ответ бот отвечает, не обращаясь к базе.
+// Номер слова — его место в списке юнита. Поэтому ходом повторения бот в базе не хранит.
 
 export type Lang = 'uz' | 'ru';
 
@@ -93,7 +94,7 @@ export function answerData(answer: Answer): string {
 
 const ANSWER_RE = /^r:(uz|ru):(\d{1,2}):(\d{1,2}):(\d{1,3}(?:\.\d{1,3}){0,9}):(\d{1,2}):(\d{1,4}):(\d{1,3})$/;
 
-/** Разбирает нажатую кнопку. null — кнопка устарела (например, слова юнита изменились). */
+/** Разбирает нажатую кнопку. null — кнопка не от повторения. */
 export function parseAnswerData(data: string): Answer | null {
   const match = ANSWER_RE.exec(data);
   if (!match) return null;
@@ -107,10 +108,12 @@ export function parseAnswerData(data: string): Answer | null {
     wrong: Number(wrong),
     chosen: Number(chosen),
   };
-  const count = getUnitWords(answer.book, answer.unit).length;
-  const valid =
-    answer.ids.every((id) => id < count) && answer.pos < answer.ids.length && answer.chosen < count;
-  return valid ? answer : null;
+  return answer.pos < answer.ids.length ? answer : null;
+}
+
+/** Кнопка подходит к нынешним словам юнита (false — учитель с тех пор убрал из юнита слова). */
+export function answerFitsWords(answer: Answer, words: Word[]): boolean {
+  return answer.ids.every((id) => id < words.length) && answer.chosen < words.length;
 }
 
 export function startData(lang: Lang, book: number, unit: number): string {
@@ -119,9 +122,7 @@ export function startData(lang: Lang, book: number, unit: number): string {
 
 export function parseStartData(data: string): { lang: Lang; book: number; unit: number } | null {
   const match = /^s:(uz|ru):(\d{1,2}):(\d{1,2})$/.exec(data);
-  if (!match) return null;
-  const result = { lang: match[1] as Lang, book: Number(match[2]), unit: Number(match[3]) };
-  return getUnitWords(result.book, result.unit).length > 0 ? result : null;
+  return match ? { lang: match[1] as Lang, book: Number(match[2]), unit: Number(match[3]) } : null;
 }
 
 export interface QuizMessage {
@@ -144,16 +145,16 @@ function asksEnglish(pos: number): boolean {
 
 /**
  * Сообщение с вопросом номер `pos`: над ним — уже отвеченные вопросы с ✅/❌.
- * notice — строка перед первым вопросом (например, «это последнее напоминание»).
+ * words — слова юнита; notice — строка перед первым вопросом (например, «это последнее напоминание»).
  */
 export function questionMessage(
   state: QuizState,
+  words: Word[],
   pos: number,
   random: () => number = Math.random,
   notice?: string,
 ): QuizMessage {
   const t = QUIZ_TEXTS[state.lang];
-  const words = getUnitWords(state.book, state.unit);
   const targetId = state.ids[pos];
   const target = words[targetId];
   const toEnglish = asksEnglish(pos);
@@ -189,22 +190,27 @@ export async function firstQuestion(
   unit: number,
   notice?: string,
 ): Promise<QuizMessage> {
+  const words = (await loadDictionary(sql)).unitWords(book, unit);
   const ids = await pickHardWords(sql, studentId, book, unit);
-  return questionMessage({ lang, book, unit, ids, wrong: 0 }, 0, Math.random, notice);
+  return questionMessage({ lang, book, unit, ids, wrong: 0 }, words, 0, Math.random, notice);
 }
 
 /** Всплывающая подсказка после ответа. */
-export function answerFeedback(state: QuizState, pos: number, correct: boolean): string {
+export function answerFeedback(state: QuizState, words: Word[], pos: number, correct: boolean): string {
   const t = QUIZ_TEXTS[state.lang];
   if (correct) return t.correct;
-  const word = getUnitWords(state.book, state.unit)[state.ids[pos]];
+  const word = words[state.ids[pos]];
   return t.wrong(asksEnglish(pos) ? word.en : translation(word, state.lang));
 }
 
 /** Итог повторения и, если есть, кнопка следующего юнита, который пора повторить. */
-export function summaryMessage(state: QuizState, result: ReviewResult | null, nextDue: UnitReview | null): QuizMessage {
+export function summaryMessage(
+  state: QuizState,
+  words: Word[],
+  result: ReviewResult | null,
+  nextDue: UnitReview | null,
+): QuizMessage {
   const t = QUIZ_TEXTS[state.lang];
-  const words = getUnitWords(state.book, state.unit);
   const total = state.ids.length;
   const mistakes = state.ids.filter((_, pos) => state.wrong & (1 << pos)).length;
   const right = total - mistakes;

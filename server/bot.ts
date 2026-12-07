@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import { Bot, InlineKeyboard } from 'grammy';
+import { Bot, InlineKeyboard, InputFile } from 'grammy';
 import type { BotFullInfo } from 'grammy/types';
-import { getUnitWords } from '../shared/words/index.js';
-import { db, hasDatabaseUrl } from './db.js';
-import { markStudentActive } from './students.js';
+import { buildDictionary } from '../shared/words/index.js';
+import { db, hasDatabaseUrl, type Sql } from './db.js';
 import {
   answerFeedback,
+  answerFitsWords,
   firstQuestion,
   parseAnswerData,
   parseStartData,
@@ -23,6 +23,23 @@ import {
   studentLang,
   todayInTashkent,
 } from './reviews.js';
+import { markStudentActive } from './students.js';
+import { isTeacher } from './teachers.js';
+import { buildTemplateFile, buildWordFile, readWordFile } from './wordFile.js';
+import {
+  allWordsKeyboard,
+  applyUpload,
+  cancelUpload,
+  parseAllWordsData,
+  parseUploadData,
+  planText,
+  planUpload,
+  saveKeyboard,
+  storeUpload,
+  unitsToSave,
+  UPLOAD_TEXTS,
+} from './wordUpload.js';
+import { loadDictionary, loadWordRows } from './words.js';
 
 // Весь бот. Работает и на сервере (api/bot.ts, вебхук), и на компьютере (bot/, для разработки).
 
@@ -42,6 +59,10 @@ const TEXTS: Record<Lang, { chosen: string; pressButton: string; open: string; n
     noApp: 'Приложение ещё не подключено. Скоро! ⏳',
   },
 };
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** Файл со словами всех 6 книг весит около 200 КБ. */
+const MAX_FILE_BYTES = 5_000_000;
 
 /**
  * Ссылка на приложение с выбранным языком: https://.../?lang=uz&lang_at=<время выбора>.
@@ -67,10 +88,26 @@ export interface BotOptions {
   webAppUrl: string | null;
   /** Данные бота, если они уже известны (для проверок). */
   botInfo?: BotFullInfo;
+  /** Скачивание файла, присланного боту (для проверок). Обычно — с серверов Telegram. */
+  downloadFile?: (filePath: string) => Promise<ArrayBuffer>;
 }
 
-export function createBot(token: string, { webAppUrl, botInfo }: BotOptions): Bot {
+/** Язык из базы; если его там нет — по языку Telegram. */
+async function userLang(from: { id: number; language_code?: string }, sql: Sql | null): Promise<Lang> {
+  const fallback: Lang = from.language_code === 'ru' ? 'ru' : 'uz';
+  return (sql && (await studentLang(sql, from.id))) || fallback;
+}
+
+export function createBot(token: string, { webAppUrl, botInfo, downloadFile }: BotOptions): Bot {
   const bot = new Bot(token, { botInfo });
+
+  const download =
+    downloadFile ??
+    (async (filePath: string) => {
+      const response = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`);
+      if (!response.ok) throw new Error(`Не удалось скачать файл: ${response.status}`);
+      return response.arrayBuffer();
+    });
 
   // Ошибка в одном сообщении не должна ломать бота: записываем её и идём дальше.
   // (Иначе Telegram будет снова и снова присылать то же сообщение.)
@@ -129,14 +166,13 @@ export function createBot(token: string, { webAppUrl, botInfo }: BotOptions): Bo
   // /review — повторить сейчас. Если по плану ничего нет, бот даёт дополнительное повторение.
   bot.command('review', async (ctx) => {
     if (!ctx.from) return;
-    const fallback: Lang = ctx.from.language_code === 'ru' ? 'ru' : 'uz';
     if (!hasDatabaseUrl()) {
-      await ctx.reply(QUIZ_TEXTS[fallback].unavailable);
+      await ctx.reply(QUIZ_TEXTS[await userLang(ctx.from, null)].unavailable);
       return;
     }
     const sql = db();
     await markStudentActive(sql, ctx.from.id);
-    const lang = (await studentLang(sql, ctx.from.id)) ?? fallback;
+    const lang = await userLang(ctx.from, sql);
     // Юниты, выученные до появления повторений, тоже встают на повторение.
     await addMissingCompletedUnits(sql, ctx.from.id);
     // Первым идёт юнит, повторение которого наступило раньше всех.
@@ -156,6 +192,13 @@ export function createBot(token: string, { webAppUrl, botInfo }: BotOptions): Bo
       await ctx.answerCallbackQuery();
       return;
     }
+    const sql = db();
+    const words = (await loadDictionary(sql)).unitWords(answer.book, answer.unit);
+    if (!answerFitsWords(answer, words)) {
+      await ctx.answerCallbackQuery(); // слова юнита изменились — старая кнопка больше не подходит
+      return;
+    }
+
     const { pos, chosen } = answer;
     const correct = chosen === answer.ids[pos];
     const state: QuizState = {
@@ -165,19 +208,15 @@ export function createBot(token: string, { webAppUrl, botInfo }: BotOptions): Bo
       ids: answer.ids,
       wrong: correct ? answer.wrong : answer.wrong | (1 << pos),
     };
-    await ctx.answerCallbackQuery({ text: answerFeedback(state, pos, correct) });
+    await ctx.answerCallbackQuery({ text: answerFeedback(state, words, pos, correct) });
 
-    const sql = db();
     const studentId = ctx.from.id;
-    // Ученик отвечает на напоминание — бот продолжит напоминать (на правильные ответы в середине база не нужна).
+    // Ученик отвечает на напоминание — бот продолжит напоминать.
     if (pos === 0 || pos + 1 === state.ids.length) await markStudentActive(sql, studentId);
-    if (!correct) {
-      const word = getUnitWords(state.book, state.unit)[state.ids[pos]];
-      await addMistake(sql, studentId, state.book, state.unit, word.en);
-    }
+    if (!correct) await addMistake(sql, studentId, state.book, state.unit, words[state.ids[pos]].en);
 
     if (pos + 1 < state.ids.length) {
-      const message = questionMessage(state, pos + 1);
+      const message = questionMessage(state, words, pos + 1);
       await ctx.editMessageText(message.text, { parse_mode: 'HTML', reply_markup: message.reply_markup });
       return;
     }
@@ -187,7 +226,7 @@ export function createBot(token: string, { webAppUrl, botInfo }: BotOptions): Bo
     const result = await finishReview(sql, studentId, state.book, state.unit, today);
     const nextDue =
       (await dueReviews(sql, studentId, today)).find((r) => r.book !== state.book || r.unit !== state.unit) ?? null;
-    const message = summaryMessage(state, result, nextDue);
+    const message = summaryMessage(state, words, result, nextDue);
     await ctx.editMessageText(message.text, { parse_mode: 'HTML', reply_markup: message.reply_markup });
   });
 
@@ -196,12 +235,126 @@ export function createBot(token: string, { webAppUrl, botInfo }: BotOptions): Bo
     const start = parseStartData(ctx.callbackQuery.data);
     await ctx.answerCallbackQuery();
     if (!start || !hasDatabaseUrl()) return;
+    const sql = db();
+    if ((await loadDictionary(sql)).unitWords(start.book, start.unit).length === 0) return;
     // Убираем кнопку, чтобы двойное нажатие не начало повторение дважды.
     await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }).catch(() => undefined);
-    const sql = db();
     await markStudentActive(sql, ctx.from.id);
     const message = await firstQuestion(sql, ctx.from.id, start.lang, start.book, start.unit);
     await ctx.reply(message.text, { parse_mode: 'HTML', reply_markup: message.reply_markup });
+  });
+
+  // ---------- Слова: учитель загружает их Excel-файлом (проверка и сохранение — в wordUpload.ts) ----------
+
+  // /words — пустой шаблон для новых слов и кнопка «📚 Все слова» (чтобы исправить готовые юниты).
+  bot.command('words', async (ctx) => {
+    if (!ctx.from) return;
+    const sql = hasDatabaseUrl() ? db() : null;
+    const lang = await userLang(ctx.from, sql);
+    if (!isTeacher(ctx.from.id)) {
+      await ctx.reply(UPLOAD_TEXTS[lang].notTeacher);
+      return;
+    }
+    await ctx.replyWithDocument(new InputFile(await buildTemplateFile(), 'essential-template.xlsx'), {
+      caption: UPLOAD_TEXTS[lang].templateCaption,
+      reply_markup: allWordsKeyboard(lang),
+    });
+  });
+
+  // «📚 Все слова» — файл со всеми словами из базы. Учитель исправляет его и присылает обратно.
+  bot.callbackQuery(['w:all:uz', 'w:all:ru'], async (ctx) => {
+    const lang = parseAllWordsData(ctx.callbackQuery.data) ?? 'uz';
+    const t = UPLOAD_TEXTS[lang];
+    if (!isTeacher(ctx.from.id)) {
+      await ctx.answerCallbackQuery({ text: t.notTeacher });
+      return;
+    }
+    await ctx.answerCallbackQuery();
+    if (!hasDatabaseUrl()) {
+      await ctx.reply(QUIZ_TEXTS[lang].unavailable);
+      return;
+    }
+    const file = await buildWordFile(await loadWordRows(db()));
+    await ctx.replyWithDocument(new InputFile(file, 'essential-words.xlsx'), { caption: t.allCaption });
+  });
+
+  // Учитель прислал файл: проверяем и показываем итог с кнопками «Сохранить / Отмена».
+  // На файлы от учеников бот не отвечает (и не скачивает их).
+  bot.on('message:document', async (ctx) => {
+    if (!isTeacher(ctx.from.id)) return;
+    const sql = hasDatabaseUrl() ? db() : null;
+    const lang = await userLang(ctx.from, sql);
+    const t = UPLOAD_TEXTS[lang];
+    if (!sql) {
+      await ctx.reply(QUIZ_TEXTS[lang].unavailable);
+      return;
+    }
+
+    const document = ctx.message.document;
+    const isXlsx = document.file_name?.toLowerCase().endsWith('.xlsx') || document.mime_type === XLSX_MIME;
+    if (!isXlsx) {
+      await ctx.reply(t.needXlsx);
+      return;
+    }
+    if ((document.file_size ?? 0) > MAX_FILE_BYTES) {
+      await ctx.reply(t.tooBig);
+      return;
+    }
+
+    let parsed;
+    try {
+      const file = await ctx.getFile();
+      if (!file.file_path) throw new Error('Telegram не дал путь к файлу');
+      parsed = await readWordFile(await download(file.file_path));
+    } catch (error) {
+      console.error('Не удалось прочитать файл со словами:', (error as Error).message ?? error);
+      await ctx.reply(t.unreadable);
+      return;
+    }
+    if (parsed.units.length === 0 && parsed.errors.length === 0) {
+      await ctx.reply(t.empty);
+      return;
+    }
+
+    // Сравниваем с базой напрямую, а не с запомненным словарём: он может быть старше на полминуты.
+    const plan = planUpload(parsed, buildDictionary(await loadWordRows(sql)));
+    const toSave = unitsToSave(plan);
+    const text = planText(plan, lang);
+    if (toSave.length === 0) {
+      await ctx.reply(`${text}\n\n${t.nothingToSave}`);
+      return;
+    }
+    const uploadId = await storeUpload(sql, ctx.from.id, toSave);
+    await ctx.reply(`${text}\n\n${t.ask}`, { reply_markup: saveKeyboard(uploadId, lang) });
+  });
+
+  // «✅ Сохранить» / «Отмена» под итогом проверки файла.
+  bot.callbackQuery(/^w:/, async (ctx) => {
+    const data = parseUploadData(ctx.callbackQuery.data);
+    if (!data || !hasDatabaseUrl()) {
+      await ctx.answerCallbackQuery();
+      return;
+    }
+    const t = UPLOAD_TEXTS[data.lang];
+    if (!isTeacher(ctx.from.id)) {
+      await ctx.answerCallbackQuery({ text: t.notTeacher });
+      return;
+    }
+    await ctx.answerCallbackQuery();
+
+    const sql = db();
+    let status: string;
+    if (data.action === 'save') {
+      status = (await applyUpload(sql, ctx.from.id, data.id)) === null ? t.expired : t.saved;
+    } else {
+      status = (await cancelUpload(sql, ctx.from.id, data.id)) ? t.cancelled : t.expired;
+    }
+    // Итог проверки остаётся, вместо вопроса «Сохранить?» — что произошло. Кнопки убираются.
+    const message = ctx.callbackQuery.message;
+    const summary = message && 'text' in message && message.text ? message.text.replace(/\n\n[^\n]*$/, '') : '';
+    await ctx.editMessageText(summary ? `${summary}\n\n${status}` : status, {
+      reply_markup: { inline_keyboard: [] },
+    });
   });
 
   return bot;

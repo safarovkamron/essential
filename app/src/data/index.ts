@@ -1,15 +1,31 @@
-import { getUnitWords, UNITS_PER_BOOK } from '../../../shared/words/index.js';
+import {
+  buildDictionary,
+  UNITS_PER_BOOK,
+  type Dictionary,
+  type WordRow,
+} from '../../../shared/words/index.js';
 
-// Слова лежат в shared/words/ (общие с сервером). Здесь — то, что нужно только приложению.
+// Слова приходят с сервера при открытии приложения (App.tsx вызывает setWords).
+// Общие типы — в shared/words/. Здесь — то, что нужно только приложению.
 
 export {
   BOOK_NUMBERS,
-  getUnitWords,
   translation,
   UNITS_PER_BOOK,
-  unitsWithWords,
   type Word,
+  type WordRow,
 } from '../../../shared/words/index.js';
+
+let dictionary: Dictionary = buildDictionary([]);
+
+/** Запоминает слова, полученные с сервера. */
+export function setWords(rows: WordRow[]): void {
+  dictionary = buildDictionary(rows);
+}
+
+export function getUnitWords(book: number, unit: number) {
+  return dictionary.unitWords(book, unit);
+}
 
 /** Какие слова ученик уже выучил: ключ юнита → список английских слов. */
 export type Progress = Record<string, string[]>;

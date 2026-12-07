@@ -1,32 +1,49 @@
-import { essential1 } from './essential1.js';
-import type { RawWord, Word } from './types.js';
+// Словарь: общие типы и функции для приложения и сервера.
+// Сами слова лежат в базе (таблица words). Учитель загружает их Excel-файлом через бота (/words).
 
-// Словарь. Его используют и приложение (app/), и сервер (бот присылает из него вопросы).
+/** Слово внутри юнита. Переводов может быть несколько. */
+export interface Word {
+  en: string;
+  uz: string[];
+  ru: string[];
+}
 
-export type { RawWord, Word } from './types.js';
+/** Слово вместе с книгой и юнитом — так слова приходят из базы и с сервера. */
+export interface WordRow extends Word {
+  book: number;
+  unit: number;
+}
 
 export const BOOK_NUMBERS = [1, 2, 3, 4, 5, 6];
 export const UNITS_PER_BOOK = 30;
 
-// Номер книги → номер юнита → слова. Новую книгу добавляйте сюда.
-const BOOKS: Record<number, Record<number, RawWord[]>> = {
-  1: essential1,
-};
-
-const asList = (value: string | string[]) => (Array.isArray(value) ? value : [value]);
-
-export function getUnitWords(book: number, unit: number): Word[] {
-  return (BOOKS[book]?.[unit] ?? []).map((w) => ({
-    en: w.en,
-    uz: asList(w.uz),
-    ru: asList(w.ru),
-  }));
+export interface Dictionary {
+  /** Слова юнита по порядку. Пустой список — в юните пока нет слов. */
+  unitWords(book: number, unit: number): Word[];
+  /** Юниты, в которых есть слова. */
+  units(): { book: number; unit: number }[];
 }
 
-export function unitsWithWords(): { book: number; unit: number }[] {
-  return Object.entries(BOOKS).flatMap(([book, units]) =>
-    Object.keys(units).map((unit) => ({ book: Number(book), unit: Number(unit) })),
-  );
+/** Словарь из списка слов (строки идут по порядку внутри юнита). */
+export function buildDictionary(rows: WordRow[]): Dictionary {
+  const byUnit = new Map<string, Word[]>();
+  for (const { book, unit, en, uz, ru } of rows) {
+    const key = `${book}:${unit}`;
+    let list = byUnit.get(key);
+    if (!list) {
+      list = [];
+      byUnit.set(key, list);
+    }
+    list.push({ en, uz, ru });
+  }
+  return {
+    unitWords: (book, unit) => byUnit.get(`${book}:${unit}`) ?? [],
+    units: () =>
+      [...byUnit.keys()].map((key) => {
+        const [book, unit] = key.split(':').map(Number);
+        return { book, unit };
+      }),
+  };
 }
 
 export function translation(word: Word, lang: 'uz' | 'ru'): string {
