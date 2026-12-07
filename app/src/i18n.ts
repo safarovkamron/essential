@@ -1,3 +1,5 @@
+import type { BadgeGroup } from '../../shared/badges.js';
+
 export type Lang = 'uz' | 'ru';
 
 export const LANGS: Lang[] = ['uz', 'ru'];
@@ -81,6 +83,34 @@ const uz = {
   celebrateLevel: (n: number) => `Yangi daraja: ${n}!`,
   celebrateLevelSub: 'Shunday davom eting!',
   great: "Zo'r!",
+  // Nishonlar
+  badgesTitle: 'Nishonlar',
+  badgeGroups: {
+    study: "O'qish",
+    reviews: 'Takrorlash',
+    streak: 'Seriya va maqsad',
+    fun: 'Qiziqarli',
+    secret: 'Maxfiy',
+  } as Record<BadgeGroup, string>,
+  secretBadge: 'Maxfiy nishon',
+  secretHint: "Uni qanday olish — sir 🤫 Nishonlarni yig'ishda davom eting!",
+  badgeHow: 'Qanday olinadi',
+  badgeTimes: (n: number) => `${n} marta olingan`,
+  badgeGot: 'Olingan',
+  badgeFirst: 'Birinchi marta',
+  badgeLast: 'Oxirgi marta',
+  badgeNotYet: 'Hali olinmagan',
+  badgeKeepGoing: "Yig'ishda davom eting — maxfiy nishonni olasiz!",
+  badgeEvolved: (to: string) => `Maxfiy nishonga aylandi: ${to}`,
+  badgeFrom: (from: string) => `${from} nishonidan paydo bo'ldi`,
+  wear: 'Taqish',
+  takeOff: 'Yechish',
+  worn: 'Taqilgan',
+  wearHint: "Taqilgan nishon profilingizda va o'qituvchiga ko'rinadi.",
+  celebrateBadge: 'Yangi nishon!',
+  celebrateBadges: 'Yangi nishonlar!',
+  celebrateSecret: 'Maxfiy nishon!',
+  celebrateEvolve: (from: string) => `${from} yangi nishonga aylandi`,
 };
 
 export type Strings = typeof uz;
@@ -148,6 +178,34 @@ const ru: Strings = {
   celebrateLevel: (n: number) => `Новый уровень: ${n}!`,
   celebrateLevelSub: 'Так держать!',
   great: 'Ура!',
+  // Значки
+  badgesTitle: 'Значки',
+  badgeGroups: {
+    study: 'Учёба',
+    reviews: 'Повторения',
+    streak: 'Серия и цель',
+    fun: 'Весёлые',
+    secret: 'Секретные',
+  },
+  secretBadge: 'Секретный значок',
+  secretHint: 'Как его получить — секрет 🤫 Собирай значки дальше!',
+  badgeHow: 'Как получить',
+  badgeTimes: (n: number) => `Получено ${n} ${ruPlural(n, 'раз', 'раза', 'раз')}`,
+  badgeGot: 'Получен',
+  badgeFirst: 'Первый раз',
+  badgeLast: 'Последний раз',
+  badgeNotYet: 'Ещё не получен',
+  badgeKeepGoing: 'Собирай дальше, и получишь секретный значок!',
+  badgeEvolved: (to: string) => `Превратился в секретный значок ${to}`,
+  badgeFrom: (from: string) => `Получен из значка ${from}`,
+  wear: 'Носить',
+  takeOff: 'Снять',
+  worn: 'Носите',
+  wearHint: 'Значок, который вы носите, видно в профиле и учителю.',
+  celebrateBadge: 'Новый значок!',
+  celebrateBadges: 'Новые значки!',
+  celebrateSecret: 'Секретный значок!',
+  celebrateEvolve: (from: string) => `${from} превратился в новый значок`,
 };
 
 export const STRINGS: Record<Lang, Strings> = { uz, ru };

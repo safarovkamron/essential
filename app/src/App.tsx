@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { todayInTashkent } from '../../shared/schedule.js';
 import { goalBonus } from '../../shared/stats.js';
 import {
   backend,
   loadWords,
+  type BadgeId,
   type DailyGoal,
+  type EarnedBadge,
   type Reviews,
   type StatsUpdate,
   type StudentStats,
@@ -29,6 +31,17 @@ type Screen =
 
 type Status = 'loading' | 'ready' | 'error';
 
+/** Ответы сервера могут прийти не по порядку: из двух версий одного значка берём ту, где он получен больше раз. */
+function mergeBadges(prev: EarnedBadge[], next: EarnedBadge[]): EarnedBadge[] {
+  const key = (badge: EarnedBadge) => `${badge.id}:${badge.tier}`;
+  const byKey = new Map(prev.map((badge) => [key(badge), badge]));
+  for (const badge of next) {
+    const old = byKey.get(key(badge));
+    if (!old || badge.count >= old.count) byKey.set(key(badge), badge);
+  }
+  return [...byKey.values()];
+}
+
 /** Язык, который бот передал в ссылке: ?lang=uz&lang_at=<когда выбран>. */
 function languageFromUrl(): { lang: Lang | null; at: number } {
   const params = new URLSearchParams(window.location.search);
@@ -45,10 +58,14 @@ export default function App() {
   const [isTeacher, setIsTeacher] = useState(false);
   const [screen, setScreen] = useState<Screen>({ name: 'books' });
   const [stats, setStats] = useState<StudentStats | null>(null);
-  /** Праздничные окошки по очереди: цель дня, новый уровень. */
+  const [badges, setBadges] = useState<EarnedBadge[]>([]);
+  const [wornBadge, setWornBadge] = useState<BadgeId | null>(null);
+  /** Праздничные окошки по очереди: цель дня, новый уровень, значки. */
   const [celebrations, setCelebrations] = useState<Celebration[]>([]);
   /** Ученик отвечает на вопросы урока — окошки подождут. */
   const [lessonBusy, setLessonBusy] = useState(false);
+  const lessonBusyRef = useRef(false);
+  lessonBusyRef.current = lessonBusy;
 
   const loadAll = useCallback(async () => {
     setStatus('loading');
@@ -60,6 +77,8 @@ export default function App() {
       setProgress(data.progress);
       setReviews(data.reviews);
       setStats(data.stats);
+      setBadges(data.badges);
+      setWornBadge(data.wornBadge);
       setIsTeacher(data.isTeacher);
       setStatus('ready');
     } catch (error) {
@@ -82,16 +101,50 @@ export default function App() {
     backend.setLang(next);
   };
 
-  /** Сервер ответил на действие ученика: новые опыт, уровень, цель и серия; праздник, если есть повод. */
+  /** Сервер ответил на действие ученика: новые опыт, уровень, цель, серия и значки; праздник, если есть повод. */
   const applyUpdate = (update: StatsUpdate | null) => {
     if (!update) return;
     const { gain, stats: next } = update;
     // Ответы на слова могут прийти не по порядку: опыт только растёт, поэтому старый ответ не перебьёт новый.
     setStats((prev) => (!prev || next.xp >= prev.xp ? next : prev));
+    if (update.badges) {
+      const collection = update.badges;
+      setBadges((prev) => mergeBadges(prev, collection));
+    }
+
     const add: Celebration[] = [];
     if (gain.goalMet) add.push({ kind: 'goal', bonus: goalBonus(next.goal) });
     if (gain.level !== null) add.push({ kind: 'level', level: gain.level });
-    if (add.length > 0) setCelebrations((queue) => [...queue, ...add]);
+    const plain = gain.badges.filter((badge) => !badge.from);
+    if (plain.length > 0) add.push({ kind: 'badges', badges: plain });
+    for (const badge of gain.badges) if (badge.from) add.push({ kind: 'evolve', from: badge.from, to: badge.id });
+    if (add.length > 0) setCelebrations((queue) => enqueue(queue, add));
+  };
+
+  /**
+   * Значки, полученные за одну партию слов, — в одном окошке. Не трогаем только окошко,
+   * которое ученик уже видит (первое в очереди, когда урок не занят).
+   */
+  const enqueue = (queue: Celebration[], add: Celebration[]): Celebration[] => {
+    const result = [...queue];
+    for (const item of add) {
+      const last = result[result.length - 1];
+      const lastVisible = result.length === 1 && !lessonBusyRef.current;
+      if (item.kind === 'badges' && last?.kind === 'badges' && !lastVisible) {
+        result[result.length - 1] = { kind: 'badges', badges: [...last.badges, ...item.badges] };
+      } else {
+        result.push(item);
+      }
+    }
+    return result;
+  };
+
+  const wear = (badge: BadgeId | null) => {
+    const before = wornBadge;
+    setWornBadge(badge);
+    void backend.wear(badge).then((ok) => {
+      if (!ok) setWornBadge(before);
+    });
   };
 
   const chooseGoal = (goal: DailyGoal) => {
@@ -99,13 +152,13 @@ export default function App() {
     void backend.setGoal(goal).then(applyUpdate);
   };
 
-  const learnWord = (book: number, unit: number, word: string, mistakes: number) => {
+  const learnWord = (book: number, unit: number, word: string, mistakes: number, typos: number) => {
     const key = progressKey(book, unit);
     setProgress((prev) => {
       const list = prev[key] ?? [];
       return list.includes(word) ? prev : { ...prev, [key]: [...list, word] };
     });
-    void backend.wordLearned(book, unit, word, mistakes).then(applyUpdate);
+    void backend.wordLearned(book, unit, word, mistakes, typos).then(applyUpdate);
 
     // Последнее слово юнита: сервер ставит юнит на повторение с сегодняшнего дня. Показываем план сразу.
     const learned = new Set([...(progress[key] ?? []), word]);
@@ -171,7 +224,12 @@ export default function App() {
     <>
       {renderScreen()}
       {celebration && (
-        <CelebrationPopup t={t} celebration={celebration} onClose={() => setCelebrations((queue) => queue.slice(1))} />
+        <CelebrationPopup
+          t={t}
+          lang={currentLang}
+          celebration={celebration}
+          onClose={() => setCelebrations((queue) => queue.slice(1))}
+        />
       )}
     </>
   );
@@ -198,9 +256,13 @@ export default function App() {
         return (
           <ProfileScreen
             t={t}
+            lang={currentLang}
             stats={stats}
+            badges={badges}
+            wornBadge={wornBadge}
             name={tg?.initDataUnsafe.user?.first_name ?? null}
             onGoal={chooseGoal}
+            onWear={wear}
             onBack={() => setScreen({ name: 'books' })}
           />
         );
@@ -231,7 +293,7 @@ export default function App() {
             learned={progress[progressKey(book, unit)] ?? []}
             review={reviews[progressKey(book, unit)] ?? null}
             onReviewsEnabled={(enabled) => setReviewsEnabled(book, unit, enabled)}
-            onLearned={(word, mistakes) => learnWord(book, unit, word, mistakes)}
+            onLearned={(word, mistakes, typos) => learnWord(book, unit, word, mistakes, typos)}
             onReset={() => resetUnit(book, unit)}
             onExit={() => setScreen({ name: 'units', book })}
             onBusy={setLessonBusy}

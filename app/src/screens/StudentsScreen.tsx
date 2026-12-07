@@ -68,6 +68,7 @@ export default function StudentsScreen({ t, onBack }: Props) {
             {state.students.map((student) => (
               <div key={student.id} className="card">
                 <span className="card-title">
+                  {student.badge && <span className="worn-badge">{student.badge} </span>}
                   {fullName(student)}
                   {student.username && <span className="username"> @{student.username}</span>}
                 </span>

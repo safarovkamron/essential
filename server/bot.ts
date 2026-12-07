@@ -228,8 +228,9 @@ export function createBot(token: string, { webAppUrl, botInfo, downloadFile }: B
     const result = await finishReview(sql, studentId, state.book, state.unit, today);
     // Опыт, монеты и день в серии. Если тут что-то сломается, итог повторения ученик всё равно увидит.
     const right = state.ids.filter((_, i) => !(state.wrong & (1 << i))).length;
-    await recordReview(sql, studentId, { book: state.book, unit: state.unit, right, result }, now).catch((error) =>
-      console.error('Награда за повторение не записана:', error),
+    const total = state.ids.length;
+    await recordReview(sql, studentId, { book: state.book, unit: state.unit, right, total, result }, now).catch(
+      (error) => console.error('Награда за повторение не записана:', error),
     );
     const nextDue =
       (await dueReviews(sql, studentId, today)).find((r) => r.book !== state.book || r.unit !== state.unit) ?? null;

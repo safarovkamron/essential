@@ -173,6 +173,8 @@ export interface ReviewResult {
   /** Дата следующего повторения; null — юнит закрыт. */
   nextOn: string | null;
   closed: boolean;
+  /** На какую дату было назначено засчитанное сейчас повторение (null — ничего не засчитано сейчас). */
+  dueOn: string | null;
 }
 
 /** Ученик ответил на все вопросы. Засчитывает повторение, если его пора было пройти. null — юнит не на повторении. */
@@ -194,7 +196,7 @@ export async function finishReview(
   if (!isDue(review, today)) {
     const nextOn = reviewDate(row.completed_on, row.stage);
     // Повторение уже засчитано сегодня (например, ученик дважды нажал на последний ответ) — это не «лишнее».
-    return { counted: row.last_review_on === today, stage: row.stage, nextOn, closed: nextOn === null };
+    return { counted: row.last_review_on === today, stage: row.stage, nextOn, closed: nextOn === null, dueOn: null };
   }
 
   const stage = stageAfterReview(row.completed_on, row.stage, today);
@@ -205,7 +207,13 @@ export async function finishReview(
     set stage = ${stage}, last_review_on = ${today}, closed_at = case when ${closed}::boolean then now() end
     where telegram_id = ${studentId} and book = ${book} and unit = ${unit} and stage = ${row.stage}
   `;
-  return { counted: true, stage, nextOn: reviewDate(row.completed_on, stage), closed };
+  return {
+    counted: true,
+    stage,
+    nextOn: reviewDate(row.completed_on, stage),
+    closed,
+    dueOn: reviewDate(row.completed_on, row.stage),
+  };
 }
 
 export interface DueStudent {

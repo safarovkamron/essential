@@ -1,19 +1,26 @@
+import { badgeDef } from '../../../shared/badges.js';
 import { DAILY_GOALS, goalBonus } from '../../../shared/stats.js';
-import type { DailyGoal, StudentStats } from '../backend';
+import type { BadgeId, DailyGoal, EarnedBadge, StudentStats } from '../backend';
+import { BadgesPanel } from '../components/Badges';
 import ProgressBar from '../components/ProgressBar';
-import type { Strings } from '../i18n';
+import type { Lang, Strings } from '../i18n';
 
 interface Props {
   t: Strings;
+  lang: Lang;
   stats: StudentStats;
+  badges: EarnedBadge[];
+  /** Значок, который ученик носит. */
+  wornBadge: BadgeId | null;
   /** Имя из Telegram (в обычном браузере его нет). */
   name: string | null;
   onGoal: (goal: DailyGoal) => void;
+  onWear: (badge: BadgeId | null) => void;
   onBack: () => void;
 }
 
-/** Профиль: уровень, серия с заморозкой и выбор цели дня. */
-export default function ProfileScreen({ t, stats, name, onGoal, onBack }: Props) {
+/** Профиль: уровень, серия с заморозкой, выбор цели дня и значки. */
+export default function ProfileScreen({ t, lang, stats, badges, wornBadge, name, onGoal, onWear, onBack }: Props) {
   const { level, levelXp, levelCost, todayXp, goal } = stats;
 
   return (
@@ -22,7 +29,10 @@ export default function ProfileScreen({ t, stats, name, onGoal, onBack }: Props)
         <button className="icon-btn" onClick={onBack} aria-label={t.back} title={t.back}>
           ←
         </button>
-        <h1>{name ?? t.profile}</h1>
+        <h1>
+          {wornBadge && <span className="worn-badge">{badgeDef(wornBadge).emoji} </span>}
+          {name ?? t.profile}
+        </h1>
       </header>
 
       <div className="stack profile">
@@ -72,6 +82,8 @@ export default function ProfileScreen({ t, stats, name, onGoal, onBack }: Props)
           </div>
           <p className="panel-text small">{t.goalBonusNote}</p>
         </section>
+
+        <BadgesPanel t={t} lang={lang} earned={badges} worn={wornBadge} onWear={onWear} />
       </div>
     </main>
   );

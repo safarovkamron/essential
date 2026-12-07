@@ -1,14 +1,16 @@
+import { earnedBadges, wearBadge, wornBadge } from '../server/badges.js';
 import { db } from '../server/db.js';
 import { isLang, json, readJson, route } from '../server/http.js';
 import { addMissingCompletedUnits, studentReviews } from '../server/reviews.js';
 import { setDailyGoal, studentStats } from '../server/rewards.js';
 import { upsertStudent } from '../server/students.js';
 import { isTeacher } from '../server/teachers.js';
+import { isBadgeId } from '../shared/badges.js';
 import { isDailyGoal } from '../shared/stats.js';
 
 /**
  * Открытие приложения: регистрирует ученика и возвращает его язык, выученные слова, повторения юнитов,
- * опыт, уровень, цель дня и серию.
+ * опыт, уровень, цель дня, серию и значки.
  * ?lang=ru&lang_at=<время> — язык, выбранный в боте. Он применяется, только если
  * выбран позже, чем язык, сохранённый в базе (например, переключённый в приложении).
  */
@@ -40,18 +42,32 @@ export const GET = route(async (request, user) => {
   // Опыт, уровень, цель дня и серия (монеты пока не показываем).
   const stats = await studentStats(sql, user.id);
 
-  return json({ lang: student?.lang ?? null, learned, reviews, stats, isTeacher: isTeacher(user.id) });
+  return json({
+    lang: student?.lang ?? null,
+    learned,
+    reviews,
+    stats,
+    badges: await earnedBadges(sql, user.id),
+    wornBadge: await wornBadge(sql, user.id),
+    isTeacher: isTeacher(user.id),
+  });
 });
 
-/** Ученик выбрал в самом приложении язык ({lang}) или цель дня ({goal}: 25, 50 или 100). */
+/**
+ * Ученик выбрал в самом приложении язык ({lang}), цель дня ({goal}: 25, 50 или 100)
+ * или значок, который носит ({wear}: id значка или null — снять).
+ */
 export const PATCH = route(async (request, user) => {
-  const { lang, goal } = await readJson(request);
-  if (lang === undefined && goal === undefined) return json({ error: 'bad_request' }, 400);
+  const { lang, goal, wear } = await readJson(request);
+  if (lang === undefined && goal === undefined && wear === undefined) return json({ error: 'bad_request' }, 400);
   if (lang !== undefined && !isLang(lang)) return json({ error: 'bad_request' }, 400);
   if (goal !== undefined && !isDailyGoal(goal)) return json({ error: 'bad_request' }, 400);
+  if (wear !== undefined && wear !== null && !isBadgeId(wear)) return json({ error: 'bad_request' }, 400);
 
   const sql = db();
   await upsertStudent(sql, user);
+  // Значок проверяем первым: если его нет у ученика, ничего не меняем.
+  if (wear !== undefined && !(await wearBadge(sql, user.id, wear))) return json({ error: 'not_earned' }, 400);
   if (lang !== undefined) {
     await sql`update students set lang = ${lang}, lang_updated_at = now() where telegram_id = ${user.id}`;
   }
@@ -59,5 +75,6 @@ export const PATCH = route(async (request, user) => {
 
   const now = new Date();
   const gain = await setDailyGoal(sql, user.id, goal, now);
-  return json({ ok: true, gain, stats: await studentStats(sql, user.id, now) });
+  const badges = gain.badges.length > 0 ? await earnedBadges(sql, user.id) : undefined;
+  return json({ ok: true, gain, stats: await studentStats(sql, user.id, now), badges });
 });

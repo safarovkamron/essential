@@ -1,6 +1,8 @@
 // Опыт ⭐, уровни и цель дня: общие правила для приложения и сервера.
 // Начисляет опыт только сервер (server/rewards.ts), приложение лишь показывает.
 
+import type { NewBadge } from './badges.js';
+
 /** Первый уровень стоит 100 ⭐ (примерно один юнит), каждый следующий — на 20 ⭐ дороже. */
 export const FIRST_LEVEL_XP = 100;
 export const LEVEL_STEP_XP = 20;
@@ -70,4 +72,6 @@ export interface Gain {
   level: number | null;
   /** Цель дня выполнена именно сейчас. */
   goalMet: boolean;
+  /** Новые значки. */
+  badges: NewBadge[];
 }

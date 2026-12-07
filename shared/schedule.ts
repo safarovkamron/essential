@@ -16,6 +16,17 @@ export function todayInTashkent(now = new Date()): string {
   }).format(now);
 }
 
+/** Который час в Ташкенте: 0–23. */
+export function hourInTashkent(now = new Date()): number {
+  const hour = new Intl.DateTimeFormat('en-GB', { timeZone: TIME_ZONE, hour: '2-digit', hourCycle: 'h23' }).format(now);
+  return Number(hour);
+}
+
+/** День недели даты '2026-12-13': 0 — воскресенье, 6 — суббота. */
+export function weekday(date: string): number {
+  return new Date(`${date}T00:00:00Z`).getUTCDay();
+}
+
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);

@@ -18,6 +18,9 @@ import {
 import { speak } from '../speech';
 import { haptic, inTelegram } from '../tg';
 
+/** Этап, на котором слово пишут по-английски (ошибки здесь считаются для значка «Грамотей»). */
+const TYPING_STAGE = 3;
+
 /** Сколько ждать после правильного ответа перед следующим вопросом. */
 const CORRECT_DELAY_MS = 700;
 
@@ -39,8 +42,8 @@ interface Props {
   learned: string[];
   /** Повторение юнита в боте (есть, когда все слова выучены). */
   review: ReviewInfo | null;
-  /** Слово выучено; mistakes — сколько раз ученик ошибся в нём за урок. */
-  onLearned: (word: string, mistakes: number) => void;
+  /** Слово выучено; mistakes — сколько раз ученик ошибся в нём за урок, typos — из них при вводе по-английски. */
+  onLearned: (word: string, mistakes: number, typos: number) => void;
   onReset: () => void;
   onReviewsEnabled: (enabled: boolean) => void;
   onExit: () => void;
@@ -66,6 +69,7 @@ export default function LessonScreen({
   );
   const [phase, setPhase] = useState<Phase>(() => begin(words, learnedSet));
   const mistakes = useRef(new Map<string, number>());
+  const typos = useRef(new Map<string, number>());
 
   useEffect(() => onBusy(phase.kind === 'quiz'), [phase.kind, onBusy]);
   useEffect(() => () => onBusy(false), [onBusy]);
@@ -83,14 +87,18 @@ export default function LessonScreen({
     if (phase.kind !== 'quiz') return;
     const task = phase.queue[0];
     const en = task.word.en;
-    if (!correct) mistakes.current.set(en, (mistakes.current.get(en) ?? 0) + 1);
+    if (!correct) {
+      mistakes.current.set(en, (mistakes.current.get(en) ?? 0) + 1);
+      if (task.stage === TYPING_STAGE) typos.current.set(en, (typos.current.get(en) ?? 0) + 1);
+    }
 
     let nowLearned = learnedSet;
     if (correct && task.stage === STAGE_COUNT) {
       nowLearned = new Set(learnedSet).add(en);
       setLearnedSet(nowLearned);
-      onLearned(en, mistakes.current.get(en) ?? 0);
+      onLearned(en, mistakes.current.get(en) ?? 0, typos.current.get(en) ?? 0);
       mistakes.current.delete(en);
+      typos.current.delete(en);
     }
     const queue = afterAnswer(phase.queue, correct);
     setPhase(queue.length > 0 ? { kind: 'quiz', queue } : begin(words, nowLearned));
@@ -100,6 +108,7 @@ export default function LessonScreen({
     const empty = new Set<string>();
     setLearnedSet(empty);
     mistakes.current.clear();
+    typos.current.clear();
     onReset();
     setPhase(begin(words, empty));
   };
@@ -126,7 +135,7 @@ export default function LessonScreen({
       )}
 
       {phase.kind === 'quiz' &&
-        (phase.queue[0].stage === 3 ? (
+        (phase.queue[0].stage === TYPING_STAGE ? (
           <TypingTask key={phase.queue[0].id} t={t} lang={lang} task={phase.queue[0]} onDone={answer} />
         ) : (
           <ChoiceTask key={phase.queue[0].id} t={t} lang={lang} task={phase.queue[0]} words={words} onDone={answer} />

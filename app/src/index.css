@@ -420,7 +420,208 @@ h1 {
   color: var(--ok-text);
 }
 
-/* ---------- Праздник: цель дня, новый уровень ---------- */
+/* ---------- Значки ---------- */
+
+.worn-badge {
+  font-weight: 400;
+}
+
+.badge-group {
+  margin-top: 6px;
+}
+
+.badge-group-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--hint);
+}
+
+.badge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+}
+
+.badge-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 104px;
+  padding: 10px 6px 8px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: var(--bg);
+  text-align: center;
+}
+
+.badge-tile.worn {
+  border-color: var(--accent);
+}
+
+.badge-emoji {
+  font-size: 34px;
+  line-height: 1.1;
+}
+
+.badge-tile.locked .badge-emoji {
+  filter: grayscale(1);
+  opacity: 0.35;
+}
+
+.badge-name {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.badge-tile.locked .badge-name {
+  color: var(--hint);
+  font-weight: 400;
+}
+
+.badge-tier {
+  font-size: 11px;
+  color: var(--hint);
+}
+
+.badge-count {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+/* Карточка значка — снизу экрана */
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  animation: fade-in 0.2s ease;
+}
+
+.sheet {
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 24px 20px calc(16px + env(safe-area-inset-bottom));
+  border-radius: 20px 20px 0 0;
+  background: var(--bg);
+  text-align: center;
+  animation: slide-up 0.25s ease;
+}
+
+.sheet h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+}
+
+.sheet-emoji {
+  font-size: 64px;
+  line-height: 1;
+  margin-bottom: 10px;
+}
+
+.sheet-emoji.locked {
+  filter: grayscale(1);
+  opacity: 0.35;
+}
+
+.sheet-text {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.sheet-text.dim,
+.sheet-text.small {
+  color: var(--hint);
+}
+
+.sheet-text.small {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.sheet-label {
+  color: var(--hint);
+}
+
+.sheet-tiers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.sheet-tier {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--hint);
+  font-size: 14px;
+}
+
+.sheet-tier.got {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+  font-weight: 600;
+}
+
+.sheet-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+  font-size: 15px;
+}
+
+.sheet-note {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.sheet-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+@keyframes slide-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-backdrop,
+  .sheet {
+    animation: none;
+  }
+}
+
+/* ---------- Праздник: цель дня, новый уровень, значки ---------- */
 
 .celebrate {
   position: fixed;
@@ -492,14 +693,141 @@ h1 {
   }
 }
 
+/* Новый значок «выпрыгивает», список значков появляется по одному. */
+.badge-pop {
+  animation: badge-pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+.badge-times {
+  margin-left: 6px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.badge-list {
+  margin: 8px 0 18px;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.badge-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+  font-size: 16px;
+  font-weight: 600;
+  animation: badge-row 0.35s ease both;
+}
+
+.badge-list-emoji {
+  font-size: 26px;
+  width: 32px;
+  text-align: center;
+}
+
+@keyframes badge-pop {
+  from {
+    transform: scale(0.2) rotate(-25deg);
+    opacity: 0;
+  }
+}
+
+@keyframes badge-row {
+  from {
+    transform: translateX(-12px);
+    opacity: 0;
+  }
+}
+
+/* Превращение: старый значок вздрагивает и гаснет, секретный вспыхивает на его месте. */
+.evolve {
+  position: relative;
+  height: 84px;
+  margin-bottom: 8px;
+  font-size: 60px;
+  line-height: 84px;
+}
+
+.evolve span {
+  position: absolute;
+  inset: 0;
+}
+
+.evolve-from {
+  animation: evolve-out 1.3s ease forwards;
+}
+
+.evolve-arrow {
+  opacity: 0;
+}
+
+.evolve-to {
+  opacity: 0;
+  animation: evolve-in 0.8s cubic-bezier(0.2, 1.6, 0.4, 1) 1.1s forwards;
+}
+
+@keyframes evolve-out {
+  0%,
+  30% {
+    transform: none;
+  }
+  10%,
+  20% {
+    transform: rotate(-12deg);
+  }
+  15%,
+  25% {
+    transform: rotate(12deg);
+  }
+  60% {
+    transform: scale(1.15);
+    filter: brightness(2.5);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.2);
+    filter: brightness(3);
+    opacity: 0;
+  }
+}
+
+@keyframes evolve-in {
+  from {
+    transform: scale(0.2) rotate(-90deg);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+    filter: drop-shadow(0 0 14px rgba(255, 200, 60, 0.9));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .confetti {
     display: none;
   }
 
   .celebrate,
-  .celebrate-card {
+  .celebrate-card,
+  .badge-pop,
+  .badge-list li {
     animation: none;
+  }
+
+  /* Без анимации показываем превращение стрелкой: 🦉 → 🌌. */
+  .evolve span {
+    position: static;
+    opacity: 1;
+    animation: none;
+  }
+
+  .evolve-arrow {
+    margin: 0 10px;
+    font-size: 32px;
+    vertical-align: middle;
   }
 }
 

@@ -1,3 +1,4 @@
+import { isBadgeId, type BadgeId, type EarnedBadge, type NewBadge } from '../../shared/badges.js';
 import { addDays, todayInTashkent } from '../../shared/schedule.js';
 import {
   DEFAULT_GOAL,
@@ -12,12 +13,14 @@ import { progressKey, type Progress, type WordRow } from './data';
 import { isLang, type Lang } from './i18n';
 import { inTelegram, tg } from './tg';
 
-export type { DailyGoal, Gain, StudentStats };
+export type { BadgeId, DailyGoal, EarnedBadge, Gain, NewBadge, StudentStats };
 
 /** Ответ сервера на действие ученика: что он получил и его новые опыт, уровень, цель и серия. */
 export interface StatsUpdate {
   gain: Gain;
   stats: StudentStats;
+  /** Вся коллекция значков — сервер присылает её, когда появились новые. */
+  badges: EarnedBadge[] | null;
 }
 
 /** Ученик в списке учителя. */
@@ -29,6 +32,8 @@ export interface StudentInfo {
   wordsLearned: number;
   mistakes: number;
   lastSeenAt: string;
+  /** Значок, который ученик носит (эмодзи). */
+  badge?: string | null;
 }
 
 /** Повторение выученного юнита в боте. */
@@ -51,6 +56,8 @@ export interface LoadResult {
   reviews: Reviews;
   /** null — сервер пока не прислал (например, ещё старая версия). Тогда панель не показываем. */
   stats: StudentStats | null;
+  badges: EarnedBadge[];
+  wornBadge: BadgeId | null;
   isTeacher: boolean;
 }
 
@@ -59,9 +66,14 @@ export interface Backend {
   /** urlLang/urlLangAt — язык, выбранный в боте, и когда он выбран (секунды). */
   load(urlLang: Lang | null, urlLangAt: number): Promise<LoadResult>;
   setLang(lang: Lang): void;
-  /** Слово выучено. Ответ — что ученик за это получил (null — не удалось сохранить). */
-  wordLearned(book: number, unit: number, word: string, mistakes: number): Promise<StatsUpdate | null>;
+  /**
+   * Слово выучено: mistakes — все ошибки на слове, typos — из них при вводе по-английски.
+   * Ответ — что ученик за это получил (null — не удалось сохранить).
+   */
+  wordLearned(book: number, unit: number, word: string, mistakes: number, typos: number): Promise<StatsUpdate | null>;
   setGoal(goal: DailyGoal): Promise<StatsUpdate | null>;
+  /** Надеть значок (null — снять). false — не получилось. */
+  wear(badge: BadgeId | null): Promise<boolean>;
   resetUnit(book: number, unit: number): void;
   setReviewsEnabled(book: number, unit: number, enabled: boolean): void;
   /** Только для учителя. */
@@ -126,10 +138,19 @@ function isStats(value: unknown): value is StudentStats {
   return typeof value === 'object' && value !== null && typeof (value as StudentStats).xp === 'number';
 }
 
+function toBadges<T extends { id: unknown }>(value: unknown): T[] {
+  return Array.isArray(value) ? value.filter((badge: T) => isBadgeId(badge?.id)) : [];
+}
+
 /** Ответ сервера с опытом и наградами. Старый сервер их не присылает — тогда null. */
 function toStatsUpdate(data: unknown): StatsUpdate | null {
-  const { gain, stats } = (data ?? {}) as { gain?: Gain; stats?: unknown };
-  return gain && isStats(stats) ? { gain, stats } : null;
+  const { gain, stats, badges } = (data ?? {}) as { gain?: Gain; stats?: unknown; badges?: unknown };
+  if (!gain || !isStats(stats)) return null;
+  return {
+    gain: { ...gain, badges: toBadges<NewBadge>(gain.badges) },
+    stats,
+    badges: badges === undefined ? null : toBadges<EarnedBadge>(badges),
+  };
 }
 
 interface MeResponse {
@@ -137,6 +158,8 @@ interface MeResponse {
   learned: { book: number; unit: number; word: string }[];
   reviews?: ({ book: number; unit: number } & ReviewInfo)[];
   stats?: unknown;
+  badges?: unknown;
+  wornBadge?: unknown;
   isTeacher?: boolean;
 }
 
@@ -157,13 +180,25 @@ const serverBackend: Backend = {
       progress,
       reviews,
       stats: isStats(data.stats) ? data.stats : null,
+      badges: toBadges<EarnedBadge>(data.badges),
+      wornBadge: isBadgeId(data.wornBadge) ? data.wornBadge : null,
       isTeacher: data.isTeacher === true,
     };
   },
   setLang: (lang) => void send('PATCH', '/api/me', { lang }),
-  wordLearned: async (book, unit, word, mistakes) =>
-    toStatsUpdate(await send('POST', '/api/progress', { book, unit, word, mistakes })),
+  wordLearned: async (book, unit, word, mistakes, typos) =>
+    toStatsUpdate(await send('POST', '/api/progress', { book, unit, word, mistakes, typos })),
   setGoal: async (goal) => toStatsUpdate(await send('PATCH', '/api/me', { goal })),
+  // Без повторов: если не получилось, значок сразу вернётся как был, и ученик нажмёт ещё раз.
+  async wear(badge) {
+    try {
+      await call('PATCH', '/api/me', { wear: badge });
+      return true;
+    } catch (error) {
+      console.error('Не удалось надеть значок', error);
+      return false;
+    }
+  },
   resetUnit: (book, unit) => void send('DELETE', `/api/progress?book=${book}&unit=${unit}`),
   setReviewsEnabled: (book, unit, enabled) => void send('PATCH', '/api/reviews', { book, unit, enabled }),
   async loadStudents() {
@@ -277,7 +312,7 @@ function addLocalXp(stats: LocalStats, xp: number, words: number): Gain {
     stats.xp += goalBonus(stats.goal);
   }
   const level = levelInfo(stats.xp).level;
-  return { xp: stats.xp - before, level: level > levelInfo(before).level ? level : null, goalMet };
+  return { xp: stats.xp - before, level: level > levelInfo(before).level ? level : null, goalMet, badges: [] };
 }
 
 const localBackend: Backend = {
@@ -294,6 +329,9 @@ const localBackend: Backend = {
       progress,
       reviews: {},
       stats: toLocalStats(readLocalStats()),
+      // Значки выдаёт только сервер, поэтому в обычном браузере их нет.
+      badges: [],
+      wornBadge: null,
       isTeacher: demoTeacher,
     };
   },
@@ -313,15 +351,16 @@ const localBackend: Backend = {
     if (first) stats.seen.push(id);
     const gain = addLocalXp(stats, first ? 5 : 1, 1);
     writeLocal('stats', JSON.stringify(stats));
-    return { gain, stats: toLocalStats(stats) };
+    return { gain, stats: toLocalStats(stats), badges: null };
   },
   async setGoal(goal) {
     const stats = readLocalStats();
     stats.goal = goal;
     const gain = addLocalXp(stats, 0, 0);
     writeLocal('stats', JSON.stringify(stats));
-    return { gain, stats: toLocalStats(stats) };
+    return { gain, stats: toLocalStats(stats), badges: null };
   },
+  wear: async () => false,
   resetUnit: (book, unit) => writeLocal(progressKey(book, unit), '[]'),
   setReviewsEnabled: () => {},
 };

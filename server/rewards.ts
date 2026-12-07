@@ -1,4 +1,3 @@
-import type postgres from 'postgres';
 import { addDays, todayInTashkent } from '../shared/schedule.js';
 import {
   DEFAULT_GOAL,
@@ -9,11 +8,13 @@ import {
   type Gain,
   type StudentStats,
 } from '../shared/stats.js';
+import { checkBadges, type BadgeEvent } from './badges.js';
 import type { Sql } from './db.js';
+import { countRewards, give, hasReward, totalXp, type Id, type Query, type Tx } from './ledger.js';
 import type { ReviewResult } from './reviews.js';
 import { ACTIVE_DAY_WORDS, computeStreak, STREAK_COINS, STREAK_LOOKBACK_DAYS, type Streak } from './streak.js';
 
-// Опыт ⭐, монеты 🪙, цель дня и серия 🔥. Всё считает сервер по своим записям (таблица rewards),
+// Опыт ⭐, монеты 🪙, цель дня, серия 🔥 и значки. Всё считает сервер по своим записям (таблица rewards),
 // приложение не может «прислать» себе очки. Монеты пока ученикам не показываются.
 
 /** Новое слово (впервые). */
@@ -38,34 +39,11 @@ export const COINS_GOAL = 1;
 export const SPEED_WINDOW_SECONDS = 60;
 export const SPEED_MAX_WORDS = 10;
 
-export const NO_GAIN: Gain = { xp: 0, level: null, goalMet: false };
+export const NO_GAIN: Gain = { xp: 0, level: null, goalMet: false, badges: [] };
 
-/** Запросы и в транзакции, и без неё. */
-type Query = postgres.ISql<{}>;
-type Tx = postgres.TransactionSql<{}>;
-type Id = number | string;
-
-async function totalXp(q: Query, studentId: Id): Promise<number> {
-  const [row] = await q<{ xp: number }[]>`
-    select coalesce(sum(xp), 0)::int as xp from rewards where telegram_id = ${studentId}
-  `;
-  return row.xp;
-}
-
-/** Выдаёт награду, если такой ещё не было. true — выдана сейчас. */
-async function give(tx: Tx, studentId: Id, key: string, day: string, now: Date, xp: number, coins: number) {
-  const result = await tx`
-    insert into rewards (telegram_id, key, day, xp, coins, created_at)
-    values (${studentId}, ${key}, ${day}, ${xp}, ${coins}, ${now})
-    on conflict do nothing
-  `;
-  return result.count > 0;
-}
-
-async function hasReward(q: Query, studentId: Id, key: string): Promise<boolean> {
-  const rows = await q`select 1 from rewards where telegram_id = ${studentId} and key = ${key}`;
-  return rows.length > 0;
-}
+/** Что произошло — для значков (цель дня и серию добавляет withGain). */
+type Happened = Omit<BadgeEvent, 'goalMet' | 'streak'>;
+const NOTHING: Happened = { learning: false };
 
 async function addActivity(
   tx: Tx,
@@ -98,9 +76,9 @@ async function loadStreak(q: Query, studentId: Id, today: string): Promise<Strea
 
 /**
  * После любого действия: цель дня (+1 🪙 и бонус ⭐), новые уровни (+2 🪙 за каждый)
- * и серия 7/30/100 дней. Возвращает true, если цель дня выполнена именно сейчас.
+ * и серия 7/30/100 дней.
  */
-async function settle(tx: Tx, studentId: Id, today: string, now: Date): Promise<boolean> {
+async function settle(tx: Tx, studentId: Id, today: string, now: Date) {
   const [student] = await tx<{ goal: number }[]>`select daily_goal as goal from students where telegram_id = ${studentId}`;
   const goal: DailyGoal = isDailyGoal(student?.goal) ? student.goal : DEFAULT_GOAL;
   const [day] = await tx<{ xp: number }[]>`
@@ -125,26 +103,32 @@ async function settle(tx: Tx, studentId: Id, today: string, now: Date): Promise<
       await give(tx, studentId, `streak:${days}:${streak.startedOn}`, today, now, 0, coins);
     }
   }
-  return goalMet;
+  return { goalMet, streak };
 }
 
 /**
  * Действие ученика и награды за него — в одной транзакции. Блокировка по ученику:
  * если два действия пришли одновременно, они выполнятся по очереди и награда не задвоится.
  */
-async function withGain(sql: Sql, studentId: Id, now: Date, action: (tx: Tx, today: string) => Promise<void>) {
+async function withGain(
+  sql: Sql,
+  studentId: Id,
+  now: Date,
+  action: (tx: Tx, today: string) => Promise<Happened | void>,
+): Promise<Gain> {
   const today = todayInTashkent(now);
   const gain = await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(${studentId}::bigint)`;
     if (!(await tx`select 1 from students where telegram_id = ${studentId}`).length) return NO_GAIN;
 
     const before = await totalXp(tx, studentId);
-    await action(tx, today);
-    const goalMet = await settle(tx, studentId, today, now);
+    const happened = (await action(tx, today)) ?? NOTHING;
+    const { goalMet, streak } = await settle(tx, studentId, today, now);
+    const badges = await checkBadges(tx, studentId, { ...happened, goalMet, streak }, today, now);
     const after = await totalXp(tx, studentId);
     const levelBefore = levelInfo(before).level;
     const levelAfter = levelInfo(after).level;
-    return { xp: after - before, level: levelAfter > levelBefore ? levelAfter : null, goalMet };
+    return { xp: after - before, level: levelAfter > levelBefore ? levelAfter : null, goalMet, badges };
   });
   return gain as Gain;
 }
@@ -161,48 +145,77 @@ export interface LearnedWord {
   inserted: boolean;
   /** Все слова юнита выучены. */
   unitComplete: boolean;
+  /** При вводе слова по-английски не было ошибок («Грамотей»). */
+  typedPerfect: boolean;
 }
 
 /** Ученик выучил слово в приложении. */
 export async function recordWordLearned(sql: Sql, studentId: Id, learned: LearnedWord, now = new Date()) {
   const { book, unit, word, inUnit, inserted } = learned;
-  return withGain(sql, studentId, now, async (tx, today) => {
+  return withGain(sql, studentId, now, async (tx, today): Promise<Happened | void> => {
     // За выдуманные слова — ничего, и день в серию они тоже не засчитывают.
     if (!inUnit) return;
     // Это слово завершило юнит: оно добавилось только что, и теперь выучены все слова.
-    if (inserted) await addActivity(tx, studentId, today, { words: 1, units: learned.unitComplete ? 1 : 0 });
+    const completed = inserted && learned.unitComplete;
+    if (inserted) await addActivity(tx, studentId, today, { words: 1, units: completed ? 1 : 0 });
 
     const key = `word:${book}:${unit}:${word}`;
-    const seen = await hasReward(tx, studentId, key);
-    if (!seen) {
+    let newWord = false;
+    if (!(await hasReward(tx, studentId, key))) {
       // Новое слово. Если оно пришло повторно, а награды нет (прошлый раз сервер не успел), — тоже новое.
       const since = new Date(now.getTime() - SPEED_WINDOW_SECONDS * 1000);
       const [recent] = await tx<{ count: number }[]>`
         select count(*)::int as count from rewards
-        where telegram_id = ${studentId} and key like 'word:%' and created_at > ${since}
+        where telegram_id = ${studentId} and starts_with(key, 'word:') and created_at > ${since}
       `;
-      if (recent.count < SPEED_MAX_WORDS) await give(tx, studentId, key, today, now, XP_NEW_WORD, 0);
+      if (recent.count < SPEED_MAX_WORDS) newWord = await give(tx, studentId, key, today, now, XP_NEW_WORD, 0);
     } else if (inserted) {
       // Повтор юнита: +1 ⭐ за слово, но не больше 20 ⭐ в день.
       const [repeat] = await tx<{ xp: number }[]>`
         select coalesce(sum(xp), 0)::int as xp from rewards
-        where telegram_id = ${studentId} and day = ${today} and key like 'repeat:%'
+        where telegram_id = ${studentId} and day = ${today} and starts_with(key, 'repeat:')
       `;
       if (repeat.xp < REPEAT_XP_PER_DAY) {
         await give(tx, studentId, `repeat:${today}:${book}:${unit}:${word}`, today, now, XP_REPEAT_WORD, 0);
       }
     }
 
+    let unitFirstTime = false;
+    let unitMistakes = 0;
+    let unitImproved = false;
     if (learned.unitComplete) {
+      const unitKey = `unit:${book}:${unit}`;
+      const learnedBefore = await hasReward(tx, studentId, unitKey);
       // Монеты за юнит — только если опыт начислен за каждое его слово (юнит выучен честно).
-      const [rewarded] = await tx<{ count: number }[]>`
-        select count(*)::int as count from rewards
-        where telegram_id = ${studentId} and key like ${`word:${book}:${unit}:%`}
-      `;
-      if (rewarded.count >= learned.unitWordCount) {
-        await give(tx, studentId, `unit:${book}:${unit}`, today, now, 0, COINS_UNIT);
+      if (!learnedBefore && (await countRewards(tx, studentId, `word:${book}:${unit}:`)) >= learned.unitWordCount) {
+        unitFirstTime = await give(tx, studentId, unitKey, today, now, 0, COINS_UNIT);
+      }
+      if (completed) {
+        const [sum] = await tx<{ mistakes: number }[]>`
+          select coalesce(sum(mistakes), 0)::int as mistakes from word_progress
+          where telegram_id = ${studentId} and book = ${book} and unit = ${unit}
+        `;
+        unitMistakes = sum.mistakes;
+        if (unitFirstTime) {
+          await tx`
+            insert into first_learning (telegram_id, book, unit, mistakes)
+            values (${studentId}, ${book}, ${unit}, ${unitMistakes})
+            on conflict do nothing
+          `;
+        } else if (learnedBefore) {
+          // Юнит пройден заново: меньше ошибок, чем в первый раз, — «Работа над ошибками».
+          const [first] = await tx<{ mistakes: number }[]>`
+            select mistakes from first_learning where telegram_id = ${studentId} and book = ${book} and unit = ${unit}
+          `;
+          unitImproved = first !== undefined && unitMistakes < first.mistakes;
+        }
       }
     }
+
+    return {
+      learning: inserted,
+      word: { book, unit, newWord, counted: inserted, typedPerfect: learned.typedPerfect, unitFirstTime, unitMistakes, unitImproved },
+    };
   });
 }
 
@@ -211,6 +224,8 @@ export interface FinishedReview {
   unit: number;
   /** Сколько ответов правильные. */
   right: number;
+  /** Сколько было вопросов. */
+  total: number;
   /** Итог из finishReview: засчитано ли повторение по плану. */
   result: ReviewResult | null;
 }
@@ -220,14 +235,29 @@ export interface FinishedReview {
  * а опыт и монеты — только за повторение по плану и только один раз за каждое.
  */
 export async function recordReview(sql: Sql, studentId: Id, review: FinishedReview, now = new Date()) {
-  const { book, unit, right, result } = review;
-  return withGain(sql, studentId, now, async (tx, today) => {
+  const { book, unit, right, total, result } = review;
+  return withGain(sql, studentId, now, async (tx, today): Promise<Happened> => {
     await addActivity(tx, studentId, today, { reviews: 1 });
-    if (!result?.counted) return;
-    // Если опоздал и одно повторение засчиталось за несколько дат — монета всё равно одна.
-    const xp = right * XP_REVIEW_ANSWER;
-    await give(tx, studentId, `review:${book}:${unit}:${result.stage}`, today, now, xp, COINS_REVIEW);
-    if (result.closed) await give(tx, studentId, `closed:${book}:${unit}`, today, now, 0, COINS_CLOSED);
+    let counted = false;
+    let closed = false;
+    if (result?.counted) {
+      // Если опоздал и одно повторение засчиталось за несколько дат — монета всё равно одна.
+      const xp = right * XP_REVIEW_ANSWER;
+      counted = await give(tx, studentId, `review:${book}:${unit}:${result.stage}`, today, now, xp, COINS_REVIEW);
+      if (result.closed) closed = await give(tx, studentId, `closed:${book}:${unit}`, today, now, 0, COINS_CLOSED);
+    }
+    return {
+      learning: true,
+      review: {
+        book,
+        unit,
+        stage: result?.stage ?? 0,
+        perfect: total > 0 && right === total,
+        counted,
+        onTime: counted && result?.dueOn === today,
+        closed,
+      },
+    };
   });
 }
 
