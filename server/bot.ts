@@ -148,11 +148,11 @@ export function createBot(token: string, { webAppUrl, botInfo, downloadFile }: B
     await markActive(ctx.from);
   });
 
-  // /help — инструкция: как учить, повторять, что такое серия, цель и значки; учителю — ещё его команды.
+  // /help — инструкция: как учить, повторять, что такое серия, цель и значки.
   bot.command('help', async (ctx) => {
     if (!ctx.from) return;
     const lang = await userLang(ctx.from, hasDatabaseUrl() ? db() : null);
-    await ctx.reply(helpMessage(lang, isTeacher(ctx.from.id)), {
+    await ctx.reply(helpMessage(lang), {
       parse_mode: 'HTML',
       reply_markup: webAppUrl ? new InlineKeyboard().webApp(TEXTS[lang].open, appUrl(webAppUrl, lang)) : undefined,
     });
