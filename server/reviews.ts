@@ -8,6 +8,8 @@ export { addDays, REVIEW_COUNT, REVIEW_DAYS, reviewDate, todayInTashkent } from 
 
 /** Сколько трудных слов в одном повторении. */
 export const WORDS_PER_REVIEW = 5;
+/** После стольких напоминаний подряд без ответа бот перестаёт напоминать ученику. */
+export const MAX_UNANSWERED_REMINDERS = 3;
 
 /**
  * Сколько повторений будет пройдено после сегодняшнего.
@@ -206,26 +208,39 @@ export async function finishReview(
 export interface DueStudent {
   studentId: string;
   lang: 'uz' | 'ru' | null;
+  /** Сколько напоминаний подряд ученик уже оставил без ответа. */
+  unanswered: number;
   reviews: UnitReview[];
 }
 
 /**
  * Ученики, которым пора напомнить о повторении. Сразу отмечает, что сегодня им напомнили,
  * поэтому повторный запуск в тот же день никому не пришлёт второе напоминание.
+ * Ученики, которые не ответили на 3 напоминания подряд, пропускаются.
  */
 export async function claimDueReminders(sql: Sql, today: string): Promise<DueStudent[]> {
   const rows = await sql<
-    { telegram_id: string; lang: 'uz' | 'ru' | null; book: number; unit: number; completed_on: string; stage: number }[]
+    {
+      telegram_id: string;
+      lang: 'uz' | 'ru' | null;
+      unanswered: number;
+      book: number;
+      unit: number;
+      completed_on: string;
+      stage: number;
+    }[]
   >`
     update unit_reviews r
     set last_reminded_on = ${today}
     from students s
     where s.telegram_id = r.telegram_id
+      and s.unanswered_reminders < ${MAX_UNANSWERED_REMINDERS}
       and r.closed_at is null
       and r.disabled_at is null
       and r.completed_on + (${REVIEW_DAYS}::int[])[r.stage + 1] <= ${today}::date
       and r.last_reminded_on is distinct from ${today}::date
-    returning r.telegram_id, s.lang, r.book, r.unit, r.completed_on::text as completed_on, r.stage
+    returning r.telegram_id, s.lang, s.unanswered_reminders as unanswered,
+              r.book, r.unit, r.completed_on::text as completed_on, r.stage
   `;
 
   const students = new Map<string, DueStudent>();
@@ -234,13 +249,18 @@ export async function claimDueReminders(sql: Sql, today: string): Promise<DueStu
     if (!hasWords(review)) continue;
     let student = students.get(row.telegram_id);
     if (!student) {
-      student = { studentId: row.telegram_id, lang: row.lang, reviews: [] };
+      student = { studentId: row.telegram_id, lang: row.lang, unanswered: row.unanswered, reviews: [] };
       students.set(row.telegram_id, student);
     }
     student.reviews.push(review);
   }
   for (const student of students.values()) student.reviews.sort(byNextReview);
   return [...students.values()];
+}
+
+/** Бот попытался напомнить ученику: ещё одно напоминание без ответа (пока ученик не ответит). */
+export async function countReminder(sql: Sql, studentId: number | string): Promise<void> {
+  await sql`update students set unanswered_reminders = unanswered_reminders + 1 where telegram_id = ${studentId}`;
 }
 
 /** Повторение юнита, как его видит ученик в приложении. */

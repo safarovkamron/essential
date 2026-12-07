@@ -3,6 +3,7 @@ import { Bot, InlineKeyboard } from 'grammy';
 import type { BotFullInfo } from 'grammy/types';
 import { getUnitWords } from '../shared/words/index.js';
 import { db, hasDatabaseUrl } from './db.js';
+import { markStudentActive } from './students.js';
 import {
   answerFeedback,
   firstQuestion,
@@ -85,6 +86,10 @@ export function createBot(token: string, { webAppUrl, botInfo }: BotOptions): Bo
 
   bot.command(['start', 'language'], async (ctx) => {
     await ctx.reply('Tilni tanlang · Выберите язык', { reply_markup: askLanguage });
+    // Ученик вернулся к боту — напоминания снова приходят. Без базы бот просто отвечает.
+    if (ctx.from && hasDatabaseUrl()) {
+      await markStudentActive(db(), ctx.from.id).catch((error) => console.error('Ошибка базы:', error));
+    }
   });
 
   // Номер ученика или учителя в Telegram. Учителю он нужен для настройки TEACHER_IDS на Vercel.
@@ -130,6 +135,7 @@ export function createBot(token: string, { webAppUrl, botInfo }: BotOptions): Bo
       return;
     }
     const sql = db();
+    await markStudentActive(sql, ctx.from.id);
     const lang = (await studentLang(sql, ctx.from.id)) ?? fallback;
     // Юниты, выученные до появления повторений, тоже встают на повторение.
     await addMissingCompletedUnits(sql, ctx.from.id);
@@ -163,6 +169,8 @@ export function createBot(token: string, { webAppUrl, botInfo }: BotOptions): Bo
 
     const sql = db();
     const studentId = ctx.from.id;
+    // Ученик отвечает на напоминание — бот продолжит напоминать (на правильные ответы в середине база не нужна).
+    if (pos === 0 || pos + 1 === state.ids.length) await markStudentActive(sql, studentId);
     if (!correct) {
       const word = getUnitWords(state.book, state.unit)[state.ids[pos]];
       await addMistake(sql, studentId, state.book, state.unit, word.en);
@@ -190,7 +198,9 @@ export function createBot(token: string, { webAppUrl, botInfo }: BotOptions): Bo
     if (!start || !hasDatabaseUrl()) return;
     // Убираем кнопку, чтобы двойное нажатие не начало повторение дважды.
     await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }).catch(() => undefined);
-    const message = await firstQuestion(db(), ctx.from.id, start.lang, start.book, start.unit);
+    const sql = db();
+    await markStudentActive(sql, ctx.from.id);
+    const message = await firstQuestion(sql, ctx.from.id, start.lang, start.book, start.unit);
     await ctx.reply(message.text, { parse_mode: 'HTML', reply_markup: message.reply_markup });
   });
 

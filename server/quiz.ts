@@ -37,6 +37,7 @@ export const QUIZ_TEXTS = {
     closed: (unit: number) => `🏆 Barcha ${REVIEW_COUNT} ta takrorlash bajarildi. Unit ${unit} yopildi!`,
     extra: (next: string) => `Bu qo'shimcha takrorlash edi. Rejadagi keyingisi: ${next}.`,
     alsoDue: (name: string) => `Yana takrorlash kerak: ${name}`,
+    lastReminder: "🔕 Javob bermasangiz, bu eslatma oxirgisi bo'ladi. Istalgan vaqtda qaytishingiz mumkin: /review",
     nothing:
       "Hozircha takrorlash yo'q. Unitning barcha so'zlarini ilovada o'rganing — keyin bot ularni takrorlashni eslatadi.",
     unavailable: 'Takrorlash hozircha ishlamayapti.',
@@ -53,6 +54,7 @@ export const QUIZ_TEXTS = {
     closed: (unit: number) => `🏆 Все ${REVIEW_COUNT} повторений пройдены. Unit ${unit} закрыт!`,
     extra: (next: string) => `Это было дополнительное повторение. Следующее по плану — ${next}.`,
     alsoDue: (name: string) => `Ещё нужно повторить: ${name}`,
+    lastReminder: '🔕 Если не ответите, это напоминание будет последним. Вернуться можно в любой момент: /review',
     nothing: 'Пока нечего повторять. Выучите все слова юнита в приложении — потом бот напомнит их повторить.',
     unavailable: 'Повторение пока не работает.',
   },
@@ -140,8 +142,16 @@ function asksEnglish(pos: number): boolean {
   return pos % 2 === 1;
 }
 
-/** Сообщение с вопросом номер `pos`: над ним — уже отвеченные вопросы с ✅/❌. */
-export function questionMessage(state: QuizState, pos: number, random: () => number = Math.random): QuizMessage {
+/**
+ * Сообщение с вопросом номер `pos`: над ним — уже отвеченные вопросы с ✅/❌.
+ * notice — строка перед первым вопросом (например, «это последнее напоминание»).
+ */
+export function questionMessage(
+  state: QuizState,
+  pos: number,
+  random: () => number = Math.random,
+  notice?: string,
+): QuizMessage {
   const t = QUIZ_TEXTS[state.lang];
   const words = getUnitWords(state.book, state.unit);
   const targetId = state.ids[pos];
@@ -149,6 +159,7 @@ export function questionMessage(state: QuizState, pos: number, random: () => num
   const toEnglish = asksEnglish(pos);
 
   const lines = [t.title(unitName(state.book, state.unit)), t.hardWords(state.ids.length), ''];
+  if (notice) lines.push(notice, '');
   if (pos > 0) lines.push(...answeredLines(state, words, pos), '');
   const shown = toEnglish ? translation(target, state.lang) : target.en;
   lines.push(`<b>${pos + 1}/${state.ids.length}</b> · <b>${escapeHtml(shown)}</b>`);
@@ -176,9 +187,10 @@ export async function firstQuestion(
   lang: Lang,
   book: number,
   unit: number,
+  notice?: string,
 ): Promise<QuizMessage> {
   const ids = await pickHardWords(sql, studentId, book, unit);
-  return questionMessage({ lang, book, unit, ids, wrong: 0 }, 0);
+  return questionMessage({ lang, book, unit, ids, wrong: 0 }, 0, Math.random, notice);
 }
 
 /** Всплывающая подсказка после ответа. */
