@@ -18,6 +18,20 @@ export async function upsertStudent(sql: Sql, user: TelegramUser): Promise<void>
   `;
 }
 
+/**
+ * Язык, выбранный в боте (at — время выбора в секундах, то же, что lang_at в ссылке на приложение).
+ * Ученика создаём сразу: бот должен знать его язык (например, для /help) и до первого входа в приложение,
+ * а учитель видит в списке, что ученик пришёл. Язык, выбранный в приложении позже, не перезаписываем.
+ */
+export async function saveBotLang(sql: Sql, user: TelegramUser, lang: 'uz' | 'ru', at: number): Promise<void> {
+  await upsertStudent(sql, user);
+  await sql`
+    update students set lang = ${lang}, lang_updated_at = to_timestamp(${at})
+    where telegram_id = ${user.id}
+      and (lang is null or lang_updated_at is null or lang_updated_at <= to_timestamp(${at}))
+  `;
+}
+
 /** Ученик ответил боту: напоминания снова приходят (см. MAX_UNANSWERED_REMINDERS в reviews.ts). */
 export async function markStudentActive(sql: Sql, studentId: number | string): Promise<void> {
   await sql`

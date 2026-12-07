@@ -1,8 +1,9 @@
 import 'dotenv/config';
 import { Api } from 'grammy';
 import { webhookSecret } from '../../server/bot.js';
+import { BOT_COMMANDS } from '../../server/help.js';
 
-// npm run webhook:set    — бот работает на сервере (Telegram присылает сообщения на Vercel)
+// npm run webhook:set    — бот работает на сервере (Telegram присылает сообщения на Vercel); заодно меню команд
 // npm run webhook:delete — отключить сервер, чтобы запустить бота на компьютере (npm run dev)
 // npm run webhook:info   — посмотреть, где сейчас работает бот
 
@@ -23,6 +24,10 @@ if (action === 'set') {
     allowed_updates: ['message', 'callback_query'],
   });
   console.log(`Готово: бот работает на сервере (${url})`);
+  // Меню команд («/»): по умолчанию на узбекском, у кого Telegram на русском — на русском.
+  await api.setMyCommands(BOT_COMMANDS.uz);
+  await api.setMyCommands(BOT_COMMANDS.ru, { language_code: 'ru' });
+  console.log('Меню команд обновлено: /start, /review, /help, /language');
 } else if (action === 'delete') {
   await api.deleteWebhook();
   console.log('Сервер отключён. Теперь бота можно запустить на компьютере: npm run dev');

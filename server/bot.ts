@@ -23,8 +23,9 @@ import {
   studentLang,
   todayInTashkent,
 } from './reviews.js';
+import { helpMessage, WELCOME_TEXTS } from './help.js';
 import { recordReview } from './rewards.js';
-import { markStudentActive } from './students.js';
+import { markStudentActive, saveBotLang } from './students.js';
 import { isTeacher } from './teachers.js';
 import { buildTemplateFile, buildWordFile, readWordFile } from './wordFile.js';
 import {
@@ -46,16 +47,14 @@ import { loadDictionary, loadWordRows } from './words.js';
 
 type Lang = 'uz' | 'ru';
 
-const TEXTS: Record<Lang, { chosen: string; pressButton: string; open: string; noApp: string }> = {
+const TEXTS: Record<Lang, { chosen: string; open: string; noApp: string }> = {
   uz: {
     chosen: "Til: O'zbekcha ✅",
-    pressButton: "So'zlarni o'rganish uchun tugmani bosing.",
     open: '📚 Ochish',
     noApp: 'Ilova hali ulanmagan. Tez orada! ⏳',
   },
   ru: {
     chosen: 'Язык: Русский ✅',
-    pressButton: 'Нажмите кнопку, чтобы учить слова.',
     open: '📚 Открыть',
     noApp: 'Приложение ещё не подключено. Скоро! ⏳',
   },
@@ -69,10 +68,10 @@ const MAX_FILE_BYTES = 5_000_000;
  * Ссылка на приложение с выбранным языком: https://.../?lang=uz&lang_at=<время выбора>.
  * По времени приложение понимает, что новее: язык из бота или выбранный в самом приложении.
  */
-export function appUrl(base: string, lang: Lang): string {
+export function appUrl(base: string, lang: Lang, at = Math.floor(Date.now() / 1000)): string {
   const url = new URL(base);
   url.searchParams.set('lang', lang);
-  url.searchParams.set('lang_at', String(Math.floor(Date.now() / 1000)));
+  url.searchParams.set('lang_at', String(at));
   return url.toString();
 }
 
@@ -129,12 +128,35 @@ export function createBot(token: string, { webAppUrl, botInfo, downloadFile }: B
 
   const askLanguage = new InlineKeyboard().text("🇺🇿 O'zbekcha", 'lang:uz').text('🇷🇺 Русский', 'lang:ru');
 
-  bot.command(['start', 'language'], async (ctx) => {
-    await ctx.reply('Tilni tanlang · Выберите язык', { reply_markup: askLanguage });
-    // Ученик вернулся к боту — напоминания снова приходят. Без базы бот просто отвечает.
-    if (ctx.from && hasDatabaseUrl()) {
-      await markStudentActive(db(), ctx.from.id).catch((error) => console.error('Ошибка базы:', error));
+  // Ученик пишет боту — напоминания снова приходят. Без базы бот просто отвечает.
+  const markActive = async (from: { id: number } | undefined) => {
+    if (from && hasDatabaseUrl()) {
+      await markStudentActive(db(), from.id).catch((error) => console.error('Ошибка базы:', error));
     }
+  };
+
+  // /start — приветствие на двух языках и выбор языка. После выбора — подробное приветствие (WELCOME_TEXTS).
+  bot.command('start', async (ctx) => {
+    await ctx.reply('👋 Assalomu alaykum! · Здравствуйте!\n\nTilni tanlang · Выберите язык', {
+      reply_markup: askLanguage,
+    });
+    await markActive(ctx.from);
+  });
+
+  bot.command('language', async (ctx) => {
+    await ctx.reply('Tilni tanlang · Выберите язык', { reply_markup: askLanguage });
+    await markActive(ctx.from);
+  });
+
+  // /help — инструкция: как учить, повторять, что такое серия, цель и значки; учителю — ещё его команды.
+  bot.command('help', async (ctx) => {
+    if (!ctx.from) return;
+    const lang = await userLang(ctx.from, hasDatabaseUrl() ? db() : null);
+    await ctx.reply(helpMessage(lang, isTeacher(ctx.from.id)), {
+      parse_mode: 'HTML',
+      reply_markup: webAppUrl ? new InlineKeyboard().webApp(TEXTS[lang].open, appUrl(webAppUrl, lang)) : undefined,
+    });
+    await markActive(ctx.from);
   });
 
   // Номер ученика или учителя в Telegram. Учителю он нужен для настройки TEACHER_IDS на Vercel.
@@ -149,12 +171,18 @@ export function createBot(token: string, { webAppUrl, botInfo, downloadFile }: B
     const t = TEXTS[lang];
     await ctx.answerCallbackQuery();
 
+    // Запоминаем язык: на нём бот пишет напоминания и отвечает на /help, даже до первого входа в приложение.
+    const at = Math.floor(Date.now() / 1000);
+    if (hasDatabaseUrl()) {
+      await saveBotLang(db(), ctx.from, lang, at).catch((error) => console.error('Ошибка базы:', error));
+    }
+
     if (!webAppUrl) {
       await ctx.editMessageText(`${t.chosen}\n${t.noApp}`);
       return;
     }
 
-    const url = appUrl(webAppUrl, lang);
+    const url = appUrl(webAppUrl, lang, at);
 
     // Кнопка «Открыть» слева от поля ввода. Telegram запоминает её для этого ученика.
     if (ctx.chat) {
@@ -164,7 +192,8 @@ export function createBot(token: string, { webAppUrl, botInfo, downloadFile }: B
       });
     }
 
-    await ctx.editMessageText(`${t.chosen}\n${t.pressButton}`, {
+    await ctx.editMessageText(`${t.chosen}\n\n${WELCOME_TEXTS[lang]}`, {
+      parse_mode: 'HTML',
       reply_markup: new InlineKeyboard().webApp(t.open, url),
     });
   });
