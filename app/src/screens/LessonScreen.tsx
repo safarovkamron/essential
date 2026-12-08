@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReviewInfo } from '../backend';
 import ProgressBar from '../components/ProgressBar';
 import ReviewPlan from '../components/ReviewPlan';
@@ -8,7 +8,6 @@ import type { Lang, Strings } from '../i18n';
 import {
   afterAnswer,
   firstTasks,
-  isCorrectTyping,
   makeOptions,
   nextBatch,
   STAGE_COUNT,
@@ -17,9 +16,6 @@ import {
 } from '../lesson';
 import { speak } from '../speech';
 import { haptic, inTelegram } from '../tg';
-
-/** Этап, на котором слово пишут по-английски (ошибки здесь считаются для значка «Грамотей»). */
-const TYPING_STAGE = 3;
 
 /** Сколько ждать после правильного ответа перед следующим вопросом. */
 const CORRECT_DELAY_MS = 700;
@@ -42,8 +38,8 @@ interface Props {
   learned: string[];
   /** Повторение юнита в боте (есть, когда все слова выучены). */
   review: ReviewInfo | null;
-  /** Слово выучено; mistakes — сколько раз ученик ошибся в нём за урок, typos — из них при вводе по-английски. */
-  onLearned: (word: string, mistakes: number, typos: number) => void;
+  /** Слово выучено; mistakes — сколько раз ученик ошибся в нём за урок. */
+  onLearned: (word: string, mistakes: number) => void;
   onReset: () => void;
   onReviewsEnabled: (enabled: boolean) => void;
   onExit: () => void;
@@ -69,7 +65,6 @@ export default function LessonScreen({
   );
   const [phase, setPhase] = useState<Phase>(() => begin(words, learnedSet));
   const mistakes = useRef(new Map<string, number>());
-  const typos = useRef(new Map<string, number>());
 
   useEffect(() => onBusy(phase.kind === 'quiz'), [phase.kind, onBusy]);
   useEffect(() => () => onBusy(false), [onBusy]);
@@ -87,18 +82,14 @@ export default function LessonScreen({
     if (phase.kind !== 'quiz') return;
     const task = phase.queue[0];
     const en = task.word.en;
-    if (!correct) {
-      mistakes.current.set(en, (mistakes.current.get(en) ?? 0) + 1);
-      if (task.stage === TYPING_STAGE) typos.current.set(en, (typos.current.get(en) ?? 0) + 1);
-    }
+    if (!correct) mistakes.current.set(en, (mistakes.current.get(en) ?? 0) + 1);
 
     let nowLearned = learnedSet;
     if (correct && task.stage === STAGE_COUNT) {
       nowLearned = new Set(learnedSet).add(en);
       setLearnedSet(nowLearned);
-      onLearned(en, mistakes.current.get(en) ?? 0, typos.current.get(en) ?? 0);
+      onLearned(en, mistakes.current.get(en) ?? 0);
       mistakes.current.delete(en);
-      typos.current.delete(en);
     }
     const queue = afterAnswer(phase.queue, correct);
     setPhase(queue.length > 0 ? { kind: 'quiz', queue } : begin(words, nowLearned));
@@ -108,7 +99,6 @@ export default function LessonScreen({
     const empty = new Set<string>();
     setLearnedSet(empty);
     mistakes.current.clear();
-    typos.current.clear();
     onReset();
     setPhase(begin(words, empty));
   };
@@ -134,12 +124,9 @@ export default function LessonScreen({
         />
       )}
 
-      {phase.kind === 'quiz' &&
-        (phase.queue[0].stage === TYPING_STAGE ? (
-          <TypingTask key={phase.queue[0].id} t={t} lang={lang} task={phase.queue[0]} onDone={answer} />
-        ) : (
-          <ChoiceTask key={phase.queue[0].id} t={t} lang={lang} task={phase.queue[0]} words={words} onDone={answer} />
-        ))}
+      {phase.kind === 'quiz' && (
+        <ChoiceTask key={phase.queue[0].id} t={t} lang={lang} task={phase.queue[0]} words={words} onDone={answer} />
+      )}
 
       {phase.kind === 'done' && (
         <>
@@ -271,74 +258,5 @@ function ChoiceTask({ t, lang, task, words, onDone }: TaskProps & { words: Word[
         </div>
       )}
     </>
-  );
-}
-
-function TypingTask({ t, lang, task, onDone }: TaskProps) {
-  const [value, setValue] = useState('');
-  const [result, setResult] = useState<'correct' | 'wrong' | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const later = useLater();
-
-  useEffect(() => inputRef.current?.focus(), []);
-
-  const finish = (correct: boolean) => {
-    setResult(correct ? 'correct' : 'wrong');
-    haptic(correct ? 'success' : 'error');
-    speak(task.word.en);
-    if (correct) later(() => onDone(true), CORRECT_DELAY_MS);
-  };
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (result === 'wrong') onDone(false);
-    else if (result === null && value.trim()) finish(isCorrectTyping(value, task.word));
-  };
-
-  return (
-    <form className="lesson-form" onSubmit={submit}>
-      <div className="lesson-body">
-        <p className="label">{t.typeEnglish}</p>
-        <div className="prompt">
-          <span className="prompt-text">{translation(task.word, lang)}</span>
-        </div>
-        <input
-          ref={inputRef}
-          className={result ? `answer-input ${result}` : 'answer-input'}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          readOnly={result !== null}
-          placeholder={t.typeHere}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          enterKeyHint="done"
-        />
-        {result === 'correct' && <p className="feedback correct">{t.correct}</p>}
-        {result === 'wrong' && (
-          <p className="feedback wrong">
-            {t.correctAnswer} <b>{task.word.en}</b>
-          </p>
-        )}
-      </div>
-      <div className="lesson-bottom">
-        {result === null && (
-          <>
-            <button type="submit" className="btn primary" disabled={!value.trim()}>
-              {t.check}
-            </button>
-            <button type="button" className="btn ghost" onClick={() => finish(false)}>
-              {t.dontKnow}
-            </button>
-          </>
-        )}
-        {result === 'wrong' && (
-          <button type="submit" className="btn primary">
-            {t.continue}
-          </button>
-        )}
-      </div>
-    </form>
   );
 }

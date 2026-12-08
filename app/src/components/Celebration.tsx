@@ -78,7 +78,7 @@ function celebrationTitle(t: Strings, celebration: Celebration): string {
   }
 }
 
-/** «Грамотей · 🥉 10 ×3» */
+/** «Серия · 7 дней ×3» */
 function badgeLine(badge: NewBadge, lang: Lang) {
   const def = badgeDef(badge.id);
   const tier = badge.tier === null ? '' : ` · ${tierLabel(badge.id, badge.tier, lang)}`;

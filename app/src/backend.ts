@@ -67,10 +67,10 @@ export interface Backend {
   load(urlLang: Lang | null, urlLangAt: number): Promise<LoadResult>;
   setLang(lang: Lang): void;
   /**
-   * Слово выучено: mistakes — все ошибки на слове, typos — из них при вводе по-английски.
+   * Слово выучено: mistakes — все ошибки на слове.
    * Ответ — что ученик за это получил (null — не удалось сохранить).
    */
-  wordLearned(book: number, unit: number, word: string, mistakes: number, typos: number): Promise<StatsUpdate | null>;
+  wordLearned(book: number, unit: number, word: string, mistakes: number): Promise<StatsUpdate | null>;
   setGoal(goal: DailyGoal): Promise<StatsUpdate | null>;
   /** Надеть значок (null — снять). false — не получилось. */
   wear(badge: BadgeId | null): Promise<boolean>;
@@ -186,8 +186,8 @@ const serverBackend: Backend = {
     };
   },
   setLang: (lang) => void send('PATCH', '/api/me', { lang }),
-  wordLearned: async (book, unit, word, mistakes, typos) =>
-    toStatsUpdate(await send('POST', '/api/progress', { book, unit, word, mistakes, typos })),
+  wordLearned: async (book, unit, word, mistakes) =>
+    toStatsUpdate(await send('POST', '/api/progress', { book, unit, word, mistakes })),
   setGoal: async (goal) => toStatsUpdate(await send('PATCH', '/api/me', { goal })),
   // Без повторов: если не получилось, значок сразу вернётся как был, и ученик нажмёт ещё раз.
   async wear(badge) {

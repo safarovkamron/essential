@@ -3,11 +3,10 @@ import type { Word } from './data';
 /**
  * Этапы, которые проходит каждое слово:
  * 1 — выбрать перевод английского слова,
- * 2 — выбрать английское слово по переводу,
- * 3 — написать английское слово самому.
+ * 2 — выбрать английское слово по переводу.
  */
-export type Stage = 1 | 2 | 3;
-export const STAGE_COUNT = 3;
+export type Stage = 1 | 2;
+export const STAGE_COUNT = 2;
 
 export interface Task {
   id: number;
@@ -69,16 +68,4 @@ export function stagesPassed(queue: readonly Task[]): number {
 export function makeOptions(word: Word, words: readonly Word[]): Word[] {
   const others = shuffle(words.filter((w) => w.en !== word.en)).slice(0, OPTION_COUNT - 1);
   return shuffle([word, ...others]);
-}
-
-function normalize(text: string): string {
-  return text
-    .trim()
-    .toLowerCase()
-    .replace(/[’‘`ʻʼ]/g, "'")
-    .replace(/\s+/g, ' ');
-}
-
-export function isCorrectTyping(input: string, word: Word): boolean {
-  return normalize(input) === normalize(word.en);
 }

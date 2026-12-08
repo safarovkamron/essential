@@ -10,20 +10,16 @@ const MAX_BOOK = 20;
 const MAX_UNIT = 50;
 const MAX_WORD_LENGTH = 80;
 
-/**
- * Ученик выучил слово. mistakes — все ошибки на этом слове, typos — из них ошибки при вводе по-английски
- * (для «Грамотея»; старое приложение их не присылает — тогда считаем по всем ошибкам).
- */
+/** Ученик выучил слово. mistakes — все ошибки на этом слове за урок. */
 export const POST = route(async (request, user) => {
-  const { book, unit, word, mistakes, typos } = await readJson(request);
+  const { book, unit, word, mistakes } = await readJson(request);
   if (
     !isInt(book, 1, MAX_BOOK) ||
     !isInt(unit, 1, MAX_UNIT) ||
     typeof word !== 'string' ||
     word.length === 0 ||
     word.length > MAX_WORD_LENGTH ||
-    !isInt(mistakes, 0, 1000) ||
-    (typos !== undefined && !isInt(typos, 0, 1000))
+    !isInt(mistakes, 0, 1000)
   ) {
     return json({ error: 'bad_request' }, 400);
   }
@@ -55,7 +51,6 @@ export const POST = route(async (request, user) => {
       unitWordCount: unitWords.length,
       inserted: row.inserted,
       unitComplete,
-      typedPerfect: (typos ?? mistakes) === 0,
     },
     now,
   );

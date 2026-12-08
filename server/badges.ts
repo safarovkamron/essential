@@ -39,10 +39,6 @@ export interface BadgeEvent {
     unit: number;
     /** За слово только что дали +5 ⭐ (новое слово). */
     newWord: boolean;
-    /** Слово добавилось сейчас, а не пришло повторно. */
-    counted: boolean;
-    /** При вводе по-английски не было ошибок. */
-    typedPerfect: boolean;
     /** Юнит выучен впервые — прямо сейчас. */
     unitFirstTime: boolean;
     /** Ошибок в юните (если он выучен сейчас). */
@@ -92,7 +88,7 @@ class Awards {
     this.earned.push({ id, tier, count });
 
     const evolves = def.evolves;
-    if (evolves && (evolves.tier ?? null) === tier && count >= evolves.after) {
+    if (evolves && count >= evolves.after) {
       const to = badgeDef(evolves.to);
       if (await give(this.tx, this.studentId, badgeKey(to.id), this.today, this.now, 0, badgeCoins(to, null))) {
         this.earned.push({ id: to.id, tier: null, count: 1, from: id });
@@ -110,21 +106,6 @@ export async function checkBadges(tx: Tx, studentId: Id, event: BadgeEvent, toda
     const words = await countRewards(tx, studentId, 'word:');
     if (words >= 5) await awards.award('first_step');
     for (const tier of badgeDef('vocab').tiers!) if (words >= tier) await awards.award('vocab', tier);
-  }
-
-  if (word?.counted) {
-    // «Грамотей»: слова подряд без ошибок при вводе. 10, 15 и 20 подряд — ступени; после 20 считаем заново.
-    const [row] = await tx<{ n: number }[]>`
-      update students set typing_streak = case when ${word.typedPerfect}::boolean then typing_streak + 1 else 0 end
-      where telegram_id = ${studentId}
-      returning typing_streak as n
-    `;
-    const tiers = badgeDef('speller').tiers!;
-    if (tiers.includes(row.n)) {
-      const times = await countRewards(tx, studentId, badgeKey('speller', row.n));
-      await awards.award('speller', row.n, String(times + 1));
-    }
-    if (row.n >= Math.max(...tiers)) await tx`update students set typing_streak = 0 where telegram_id = ${studentId}`;
   }
 
   if (word?.unitFirstTime) {

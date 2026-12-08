@@ -146,8 +146,6 @@ export interface LearnedWord {
   inserted: boolean;
   /** Все слова юнита выучены. */
   unitComplete: boolean;
-  /** При вводе слова по-английски не было ошибок («Грамотей»). */
-  typedPerfect: boolean;
 }
 
 /** Ученик выучил слово в приложении. */
@@ -215,7 +213,7 @@ export async function recordWordLearned(sql: Sql, studentId: Id, learned: Learne
 
     return {
       learning: inserted,
-      word: { book, unit, newWord, counted: inserted, typedPerfect: learned.typedPerfect, unitFirstTime, unitMistakes, unitImproved },
+      word: { book, unit, newWord, unitFirstTime, unitMistakes, unitImproved },
     };
   });
 }

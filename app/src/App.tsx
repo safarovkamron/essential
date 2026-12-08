@@ -152,13 +152,13 @@ export default function App() {
     void backend.setGoal(goal).then(applyUpdate);
   };
 
-  const learnWord = (book: number, unit: number, word: string, mistakes: number, typos: number) => {
+  const learnWord = (book: number, unit: number, word: string, mistakes: number) => {
     const key = progressKey(book, unit);
     setProgress((prev) => {
       const list = prev[key] ?? [];
       return list.includes(word) ? prev : { ...prev, [key]: [...list, word] };
     });
-    void backend.wordLearned(book, unit, word, mistakes, typos).then(applyUpdate);
+    void backend.wordLearned(book, unit, word, mistakes).then(applyUpdate);
 
     // Последнее слово юнита: сервер ставит юнит на повторение с сегодняшнего дня. Показываем план сразу.
     const learned = new Set([...(progress[key] ?? []), word]);
@@ -293,7 +293,7 @@ export default function App() {
             learned={progress[progressKey(book, unit)] ?? []}
             review={reviews[progressKey(book, unit)] ?? null}
             onReviewsEnabled={(enabled) => setReviewsEnabled(book, unit, enabled)}
-            onLearned={(word, mistakes, typos) => learnWord(book, unit, word, mistakes, typos)}
+            onLearned={(word, mistakes) => learnWord(book, unit, word, mistakes)}
             onReset={() => resetUnit(book, unit)}
             onExit={() => setScreen({ name: 'units', book })}
             onBusy={setLessonBusy}

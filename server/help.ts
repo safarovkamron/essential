@@ -32,7 +32,7 @@ const HELP_TEXTS: Record<Lang, string> = {
     '',
     "<b>1. Yangi so'zlarni o'rganamiz</b>",
     "«📚 Ochish» tugmasini bosing — u pastda chapda, xabar yozish joyi yonida. Kitob va unitni tanlang. " +
-      "So'zlar 5 tadan beriladi: avval kartochkalar, keyin tarjimasini tanlash, inglizchasini tanlash va uni yozish. " +
+      "So'zlar 5 tadan beriladi: avval kartochkalar, keyin tarjimasini tanlash va inglizchasini tanlash. " +
       "Xato qilingan so'zlar yana qaytadi.",
     '',
     '<b>2. Takrorlaymiz</b>',
@@ -61,7 +61,7 @@ const HELP_TEXTS: Record<Lang, string> = {
     '',
     '<b>1. Учим новые слова</b>',
     'Нажмите «📚 Открыть» — кнопка внизу слева, рядом с полем для сообщения. Выберите книгу и юнит. ' +
-      'Слова идут по 5: сначала карточки, потом выбрать перевод, выбрать английское слово и написать его. ' +
+      'Слова идут по 5: сначала карточки, потом выбрать перевод и выбрать английское слово. ' +
       'Слова с ошибками вернутся ещё раз.',
     '',
     '<b>2. Повторяем</b>',
