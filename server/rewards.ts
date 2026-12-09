@@ -4,6 +4,7 @@ import {
   goalBonus,
   isDailyGoal,
   levelInfo,
+  writeWordXp,
   type DailyGoal,
   type Gain,
   type StudentStats,
@@ -25,6 +26,15 @@ export const XP_REPEAT_WORD = 1;
 export const REPEAT_XP_PER_DAY = 20;
 /** Правильный ответ в повторении по плану. */
 export const XP_REVIEW_ANSWER = 1;
+
+// Режим «Писать слова»: ученик видит перевод и пишет слово по-английски.
+// Опыт за слово — writeWordXp в shared/stats.ts (зависит от числа подсказок).
+/** Юнит написан до конца впервые. */
+export const XP_WRITE_UNIT = 10;
+/** Юнит написан до конца повторно — один раз в день на каждый юнит. */
+export const XP_WRITE_AGAIN = 10;
+/** Проверка скорости: больше стольких написанных слов за минуту — это не письмо, опыт не даём. */
+export const WRITE_SPEED_MAX_WORDS = 15;
 
 export const COINS_UNIT = 3;
 export const COINS_REVIEW = 1;
@@ -257,6 +267,74 @@ export async function recordReview(sql: Sql, studentId: Id, review: FinishedRevi
         closed,
       },
     };
+  });
+}
+
+/**
+ * Режим «Писать слова»: слово написано правильно с первой попытки. День засчитывается в серию так же,
+ * как выученное слово. Опыт — один раз на слово и только пока юнит не написан до конца впервые
+ * (повторные прохождения дают лишь +10 ⭐ за юнит): 2 ⭐, с 2 открытыми буквами 1 ⭐, с 3 — 0 ⭐.
+ * inUnit — слово есть в этом юните (за выдуманные слова ничего не дают). hints — сколько букв открыл.
+ */
+export async function recordWordWritten(
+  sql: Sql,
+  studentId: Id,
+  { book, unit, word, inUnit, hints }: { book: number; unit: number; word: string; inUnit: boolean; hints: number },
+  now = new Date(),
+) {
+  return withGain(sql, studentId, now, async (tx, today): Promise<Happened | void> => {
+    if (!inUnit) return;
+    await addActivity(tx, studentId, today, { words: 1 });
+    const key = `write:${book}:${unit}:${word}`;
+    const xp = writeWordXp(hints);
+    const firstPass = !(await hasReward(tx, studentId, `write-unit:${book}:${unit}`));
+    if (xp > 0 && firstPass && !(await hasReward(tx, studentId, key))) {
+      const since = new Date(now.getTime() - SPEED_WINDOW_SECONDS * 1000);
+      const [recent] = await tx<{ count: number }[]>`
+        select count(*)::int as count from rewards
+        where telegram_id = ${studentId} and starts_with(key, 'write:') and created_at > ${since}
+      `;
+      if (recent.count < WRITE_SPEED_MAX_WORDS) await give(tx, studentId, key, today, now, xp, 0);
+    }
+    return { learning: true };
+  });
+}
+
+/**
+ * Режим «Писать слова»: юнит написан до конца. Впервые — +10 ⭐; повторно — +10 ⭐, но один раз в день
+ * на каждый юнит (третий раз за день ничего не даёт). Быстрее одного юнита в минуту не засчитываем.
+ * hasWords — в юните есть слова.
+ */
+export async function recordUnitWritten(
+  sql: Sql,
+  studentId: Id,
+  { book, unit, hasWords }: { book: number; unit: number; hasWords: boolean },
+  now = new Date(),
+) {
+  return withGain(sql, studentId, now, async (tx, today): Promise<Happened | void> => {
+    if (!hasWords) return;
+    const since = new Date(now.getTime() - SPEED_WINDOW_SECONDS * 1000);
+    const [recent] = await tx<{ count: number }[]>`
+      select count(*)::int as count from rewards
+      where telegram_id = ${studentId} and (starts_with(key, 'write-unit:') or starts_with(key, 'write-again:'))
+        and created_at > ${since}
+    `;
+    if (recent.count > 0) return;
+    if (!(await give(tx, studentId, `write-unit:${book}:${unit}`, today, now, XP_WRITE_UNIT, 0))) {
+      await give(tx, studentId, `write-again:${book}:${unit}:${today}`, today, now, XP_WRITE_AGAIN, 0);
+    }
+    return { learning: true };
+  });
+}
+
+/** Юниты, которые ученик хотя бы раз написал до конца в режиме «Писать слова». */
+export async function writtenUnits(q: Query, studentId: Id): Promise<{ book: number; unit: number }[]> {
+  const rows = await q<{ key: string }[]>`
+    select key from rewards where telegram_id = ${studentId} and starts_with(key, 'write-unit:')
+  `;
+  return rows.map(({ key }) => {
+    const [, book, unit] = key.split(':');
+    return { book: Number(book), unit: Number(unit) };
   });
 }
 

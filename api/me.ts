@@ -2,7 +2,7 @@ import { earnedBadges, wearBadge, wornBadge } from '../server/badges.js';
 import { db } from '../server/db.js';
 import { isLang, json, readJson, route } from '../server/http.js';
 import { addMissingCompletedUnits, studentReviews } from '../server/reviews.js';
-import { setDailyGoal, studentStats } from '../server/rewards.js';
+import { setDailyGoal, studentStats, writtenUnits } from '../server/rewards.js';
 import { upsertStudent } from '../server/students.js';
 import { isTeacher } from '../server/teachers.js';
 import { isBadgeId } from '../shared/badges.js';
@@ -10,7 +10,7 @@ import { isDailyGoal } from '../shared/stats.js';
 
 /**
  * Открытие приложения: регистрирует ученика и возвращает его язык, выученные слова, повторения юнитов,
- * опыт, уровень, цель дня, серию и значки.
+ * написанные юниты, опыт, уровень, цель дня, серию и значки.
  * ?lang=ru&lang_at=<время> — язык, выбранный в боте. Он применяется, только если
  * выбран позже, чем язык, сохранённый в базе (например, переключённый в приложении).
  */
@@ -46,6 +46,8 @@ export const GET = route(async (request, user) => {
     lang: student?.lang ?? null,
     learned,
     reviews,
+    // Юниты, написанные до конца в режиме «Писать слова».
+    written: await writtenUnits(sql, user.id),
     stats,
     badges: await earnedBadges(sql, user.id),
     wornBadge: await wornBadge(sql, user.id),

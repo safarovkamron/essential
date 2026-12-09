@@ -5,6 +5,7 @@ import {
   goalBonus,
   isDailyGoal,
   levelInfo,
+  writeWordXp,
   type DailyGoal,
   type Gain,
   type StudentStats,
@@ -54,6 +55,8 @@ export interface LoadResult {
   lang: Lang | null;
   progress: Progress;
   reviews: Reviews;
+  /** Юниты (progressKey), написанные до конца в режиме «Писать слова». */
+  written: string[];
   /** null — сервер пока не прислал (например, ещё старая версия). Тогда панель не показываем. */
   stats: StudentStats | null;
   badges: EarnedBadge[];
@@ -71,6 +74,10 @@ export interface Backend {
    * Ответ — что ученик за это получил (null — не удалось сохранить).
    */
   wordLearned(book: number, unit: number, word: string, mistakes: number): Promise<StatsUpdate | null>;
+  /** «Писать слова»: слово написано правильно с первой попытки; hints — сколько букв открыто подсказкой. */
+  wordWritten(book: number, unit: number, word: string, hints: number): Promise<StatsUpdate | null>;
+  /** «Писать слова»: юнит написан до конца. */
+  unitWritten(book: number, unit: number): Promise<StatsUpdate | null>;
   setGoal(goal: DailyGoal): Promise<StatsUpdate | null>;
   /** Надеть значок (null — снять). false — не получилось. */
   wear(badge: BadgeId | null): Promise<boolean>;
@@ -157,6 +164,7 @@ interface MeResponse {
   lang: unknown;
   learned: { book: number; unit: number; word: string }[];
   reviews?: ({ book: number; unit: number } & ReviewInfo)[];
+  written?: { book: number; unit: number }[];
   stats?: unknown;
   badges?: unknown;
   wornBadge?: unknown;
@@ -179,6 +187,7 @@ const serverBackend: Backend = {
       lang: isLang(data.lang) ? data.lang : null,
       progress,
       reviews,
+      written: (data.written ?? []).map(({ book, unit }) => progressKey(book, unit)),
       stats: isStats(data.stats) ? data.stats : null,
       badges: toBadges<EarnedBadge>(data.badges),
       wornBadge: isBadgeId(data.wornBadge) ? data.wornBadge : null,
@@ -188,6 +197,9 @@ const serverBackend: Backend = {
   setLang: (lang) => void send('PATCH', '/api/me', { lang }),
   wordLearned: async (book, unit, word, mistakes) =>
     toStatsUpdate(await send('POST', '/api/progress', { book, unit, word, mistakes })),
+  wordWritten: async (book, unit, word, hints) =>
+    toStatsUpdate(await send('POST', '/api/writing', { book, unit, word, hints })),
+  unitWritten: async (book, unit) => toStatsUpdate(await send('POST', '/api/writing', { book, unit, finished: true })),
   setGoal: async (goal) => toStatsUpdate(await send('PATCH', '/api/me', { goal })),
   // Без повторов: если не получилось, значок сразу вернётся как был, и ученик нажмёт ещё раз.
   async wear(badge) {
@@ -268,6 +280,12 @@ interface LocalStats {
   days: Record<string, { xp: number; words: number }>;
   /** Дни, когда цель выполнена. */
   goalMet: string[];
+  /** «Писать слова»: слова, за которые уже дали +2 ⭐ («книга:юнит:слово»). */
+  writtenWords?: string[];
+  /** «Писать слова»: юниты (progressKey), написанные до конца хотя бы раз. */
+  writtenUnits?: string[];
+  /** «Писать слова»: повторы с опытом — «progressKey@день». */
+  writtenAgain?: string[];
 }
 
 function readLocalStats(): LocalStats {
@@ -324,11 +342,13 @@ const localBackend: Backend = {
     }
     const lang = readLocal('lang');
     // Повторения присылает бот, поэтому в обычном браузере их нет.
+    const stats = readLocalStats();
     return {
       lang: isLang(lang) ? lang : null,
       progress,
       reviews: {},
-      stats: toLocalStats(readLocalStats()),
+      written: stats.writtenUnits ?? [],
+      stats: toLocalStats(stats),
       // Значки выдаёт только сервер, поэтому в обычном браузере их нет.
       badges: [],
       wornBadge: null,
@@ -350,6 +370,35 @@ const localBackend: Backend = {
     const first = !stats.seen.includes(id);
     if (first) stats.seen.push(id);
     const gain = addLocalXp(stats, first ? 5 : 1, 1);
+    writeLocal('stats', JSON.stringify(stats));
+    return { gain, stats: toLocalStats(stats), badges: null };
+  },
+  async wordWritten(book, unit, word, hints) {
+    const stats = readLocalStats();
+    const id = `${book}:${unit}:${word}`;
+    const words = (stats.writtenWords ??= []);
+    const xp = writeWordXp(hints);
+    const firstPass = !(stats.writtenUnits ?? []).includes(progressKey(book, unit));
+    const paid = xp > 0 && firstPass && !words.includes(id);
+    if (paid) words.push(id);
+    const gain = addLocalXp(stats, paid ? xp : 0, 1);
+    writeLocal('stats', JSON.stringify(stats));
+    return { gain, stats: toLocalStats(stats), badges: null };
+  },
+  async unitWritten(book, unit) {
+    const stats = readLocalStats();
+    const key = progressKey(book, unit);
+    const units = (stats.writtenUnits ??= []);
+    const again = (stats.writtenAgain ??= []);
+    let xp = 0;
+    if (!units.includes(key)) {
+      units.push(key);
+      xp = 10;
+    } else if (!again.includes(`${key}@${todayInTashkent()}`)) {
+      again.push(`${key}@${todayInTashkent()}`);
+      xp = 10;
+    }
+    const gain = addLocalXp(stats, xp, 0);
     writeLocal('stats', JSON.stringify(stats));
     return { gain, stats: toLocalStats(stats), badges: null };
   },

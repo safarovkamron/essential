@@ -34,6 +34,7 @@ const HELP_TEXTS: Record<Lang, string> = {
     "«📚 Ochish» tugmasini bosing — u pastda chapda, xabar yozish joyi yonida. Kitob va unitni tanlang. " +
       "So'zlar 5 tadan beriladi: avval kartochkalar, keyin tarjimasini tanlash va inglizchasini tanlash. " +
       "Xato qilingan so'zlar yana qaytadi.",
+    "✍️ «So'zlarni yozish» — tarjimani ko'rib, so'zni inglizcha yozasiz. Unitni o'zingiz tanlang yoki 🎲 tasodifiy unitni oling.",
     '',
     '<b>2. Takrorlaymiz</b>',
     "Unitning hamma so'zlari o'rganilgach, bot uni siz bilan 1, 3, 7, 14 va 30 kundan keyin takrorlaydi. " +
@@ -42,7 +43,7 @@ const HELP_TEXTS: Record<Lang, string> = {
     'Istalgan vaqtda takrorlash — /review',
     '',
     '<b>3. Seriya, kunlik maqsad va nishonlar</b>',
-    "🔥 Seriya — necha kun ketma-ket shug'ullanayotganingiz. Buning uchun kuniga 5 ta yangi so'z yoki bitta takrorlash yetarli. " +
+    "🔥 Seriya — necha kun ketma-ket shug'ullanayotganingiz. Buning uchun kuniga 5 ta so'z (o'rganilgan yoki yozilgan) yoki bitta takrorlash yetarli. " +
       "Haftada bir kun o'tkazib yuborish kechiriladi ❄️.",
     "🎯 Kunlik maqsad — bir kunda nechta ⭐ yig'ish. Uni profilda tanlang.",
     "🏅 Yutuqlar uchun nishonlar beriladi, ba'zilari — maxfiy.",
@@ -63,6 +64,7 @@ const HELP_TEXTS: Record<Lang, string> = {
     'Нажмите «📚 Открыть» — кнопка внизу слева, рядом с полем для сообщения. Выберите книгу и юнит. ' +
       'Слова идут по 5: сначала карточки, потом выбрать перевод и выбрать английское слово. ' +
       'Слова с ошибками вернутся ещё раз.',
+    '✍️ «Писать слова» — видите перевод и пишете слово по-английски. Выберите юнит сами или нажмите 🎲 «Случайный юнит».',
     '',
     '<b>2. Повторяем</b>',
     'Когда весь юнит выучен, бот повторит его с вами через 1, 3, 7, 14 и 30 дней. ' +
@@ -71,7 +73,7 @@ const HELP_TEXTS: Record<Lang, string> = {
     'Повторить в любое время — /review',
     '',
     '<b>3. Серия, цель дня и значки</b>',
-    '🔥 Серия — сколько дней подряд вы занимаетесь. Для этого хватит 5 новых слов или одного повторения в день. ' +
+    '🔥 Серия — сколько дней подряд вы занимаетесь. Для этого хватит 5 слов (выученных или написанных) или одного повторения в день. ' +
       'Один пропущенный день в неделю прощается ❄️.',
     '🎯 Цель дня — сколько ⭐ набрать за день. Выберите её в профиле.',
     '🏅 За успехи даются значки, некоторые — секретные.',

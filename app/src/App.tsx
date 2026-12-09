@@ -20,6 +20,9 @@ import LessonScreen from './screens/LessonScreen';
 import ProfileScreen from './screens/ProfileScreen';
 import StudentsScreen from './screens/StudentsScreen';
 import UnitsScreen from './screens/UnitsScreen';
+import WriteBooksScreen from './screens/WriteBooksScreen';
+import WriteScreen from './screens/WriteScreen';
+import WriteUnitsScreen from './screens/WriteUnitsScreen';
 import { tg } from './tg';
 
 type Screen =
@@ -27,7 +30,11 @@ type Screen =
   | { name: 'profile' }
   | { name: 'students' }
   | { name: 'units'; book: number }
-  | { name: 'lesson'; book: number; unit: number };
+  | { name: 'lesson'; book: number; unit: number }
+  // Режим «Писать слова»
+  | { name: 'writeBooks' }
+  | { name: 'writeUnits'; book: number }
+  | { name: 'write'; book: number; unit: number };
 
 type Status = 'loading' | 'ready' | 'error';
 
@@ -55,6 +62,8 @@ export default function App() {
   const [lang, setLang] = useState<Lang | null>(null);
   const [progress, setProgress] = useState<Progress>({});
   const [reviews, setReviews] = useState<Reviews>({});
+  /** Юниты (progressKey), написанные до конца в режиме «Писать слова». */
+  const [written, setWritten] = useState<ReadonlySet<string>>(new Set());
   const [isTeacher, setIsTeacher] = useState(false);
   const [screen, setScreen] = useState<Screen>({ name: 'books' });
   const [stats, setStats] = useState<StudentStats | null>(null);
@@ -76,6 +85,7 @@ export default function App() {
       setLang(data.lang);
       setProgress(data.progress);
       setReviews(data.reviews);
+      setWritten(new Set(data.written));
       setStats(data.stats);
       setBadges(data.badges);
       setWornBadge(data.wornBadge);
@@ -92,7 +102,7 @@ export default function App() {
   }, [loadAll]);
 
   const lessonWords = useMemo(
-    () => (screen.name === 'lesson' ? getUnitWords(screen.book, screen.unit) : []),
+    () => (screen.name === 'lesson' || screen.name === 'write' ? getUnitWords(screen.book, screen.unit) : []),
     [screen],
   );
 
@@ -171,6 +181,22 @@ export default function App() {
     }
   };
 
+  /** «Писать слова»: слово написано с первой попытки (hints — открыто букв). Ответ — сколько опыта дали. */
+  const writeWord = async (book: number, unit: number, word: string, hints: number) => {
+    const update = await backend.wordWritten(book, unit, word, hints);
+    applyUpdate(update);
+    return update?.gain.xp ?? 0;
+  };
+
+  /** «Писать слова»: юнит написан до конца. Ответ — сколько опыта дали. */
+  const writeUnit = async (book: number, unit: number) => {
+    const key = progressKey(book, unit);
+    setWritten((prev) => (prev.has(key) ? prev : new Set([...prev, key])));
+    const update = await backend.unitWritten(book, unit);
+    applyUpdate(update);
+    return update?.gain.xp ?? 0;
+  };
+
   const resetUnit = (book: number, unit: number) => {
     const key = progressKey(book, unit);
     setProgress((prev) => ({ ...prev, [key]: [] }));
@@ -246,6 +272,7 @@ export default function App() {
             isTeacher={isTeacher}
             onLang={chooseLang}
             onOpen={(book) => setScreen({ name: 'units', book })}
+            onWrite={() => setScreen({ name: 'writeBooks' })}
             onProfile={() => setScreen({ name: 'profile' })}
             onStudents={() => setScreen({ name: 'students' })}
           />
@@ -296,6 +323,43 @@ export default function App() {
             onLearned={(word, mistakes) => learnWord(book, unit, word, mistakes)}
             onReset={() => resetUnit(book, unit)}
             onExit={() => setScreen({ name: 'units', book })}
+            onBusy={setLessonBusy}
+          />
+        );
+      }
+      case 'writeBooks':
+        return (
+          <WriteBooksScreen
+            t={t}
+            written={written}
+            onBack={() => setScreen({ name: 'books' })}
+            onOpen={(book) => setScreen({ name: 'writeUnits', book })}
+          />
+        );
+      case 'writeUnits': {
+        const { book } = screen;
+        return (
+          <WriteUnitsScreen
+            t={t}
+            book={book}
+            written={written}
+            onBack={() => setScreen({ name: 'writeBooks' })}
+            onOpen={(unit) => setScreen({ name: 'write', book, unit })}
+          />
+        );
+      }
+      case 'write': {
+        const { book, unit } = screen;
+        return (
+          <WriteScreen
+            key={`${book}-${unit}`}
+            t={t}
+            lang={currentLang}
+            unit={unit}
+            words={lessonWords}
+            onWord={(word, hints) => writeWord(book, unit, word, hints)}
+            onFinish={() => writeUnit(book, unit)}
+            onExit={() => setScreen({ name: 'writeUnits', book })}
             onBusy={setLessonBusy}
           />
         );

@@ -16,9 +16,7 @@ import {
 } from '../lesson';
 import { speak } from '../speech';
 import { haptic, inTelegram } from '../tg';
-
-/** Сколько ждать после правильного ответа перед следующим вопросом. */
-const CORRECT_DELAY_MS = 700;
+import { CORRECT_DELAY_MS, useLater } from '../useLater';
 
 type Phase =
   | { kind: 'cards'; batch: Word[]; index: number }
@@ -149,15 +147,6 @@ export default function LessonScreen({
       )}
     </main>
   );
-}
-
-/** Запускает действие с задержкой и отменяет его, если ученик ушёл с экрана. */
-function useLater() {
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  return (action: () => void, ms: number) => {
-    timer.current = window.setTimeout(action, ms);
-  };
 }
 
 interface WordCardProps {

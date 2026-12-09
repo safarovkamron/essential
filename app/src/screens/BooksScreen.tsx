@@ -13,6 +13,8 @@ interface Props {
   isTeacher: boolean;
   onLang: (lang: Lang) => void;
   onOpen: (book: number) => void;
+  /** Режим «Писать слова». */
+  onWrite: () => void;
   onProfile: () => void;
   onStudents: () => void;
 }
@@ -25,6 +27,7 @@ export default function BooksScreen({
   isTeacher,
   onLang,
   onOpen,
+  onWrite,
   onProfile,
   onStudents,
 }: Props) {
@@ -52,6 +55,10 @@ export default function BooksScreen({
           <span className="card-sub">{t.studentsHint}</span>
         </button>
       )}
+      <button className="card mode" onClick={onWrite}>
+        <span className="card-title">{t.writeMode}</span>
+        <span className="card-sub">{t.writeModeHint}</span>
+      </button>
 
       <p className="hint">{t.chooseBook}</p>
 

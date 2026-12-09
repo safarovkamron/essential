@@ -27,6 +27,13 @@ export function getUnitWords(book: number, unit: number) {
   return dictionary.unitWords(book, unit);
 }
 
+/** Номера юнитов книги, в которых есть слова. */
+export function bookUnits(book: number): number[] {
+  return Array.from({ length: UNITS_PER_BOOK }, (_, i) => i + 1).filter(
+    (unit) => getUnitWords(book, unit).length > 0,
+  );
+}
+
 /** Какие слова ученик уже выучил: ключ юнита → список английских слов. */
 export type Progress = Record<string, string[]>;
 

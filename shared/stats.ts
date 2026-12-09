@@ -46,6 +46,15 @@ export function goalBonus(goal: DailyGoal): number {
   return goal / 5;
 }
 
+/**
+ * «Писать слова»: опыт за слово, впервые написанное правильно с первой попытки, по числу открытых букв:
+ * 0–1 подсказка — 2 ⭐, 2 подсказки — 1 ⭐, 3 — 0 ⭐ (как с «Показать ответ»).
+ */
+export function writeWordXp(hints: number): number {
+  if (hints <= 1) return 2;
+  return hints === 2 ? 1 : 0;
+}
+
 /** Опыт, уровень, цель дня и серия ученика — то, что показывает приложение. */
 export interface StudentStats extends LevelInfo {
   /** Всего опыта. */
