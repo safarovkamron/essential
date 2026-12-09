@@ -24,6 +24,7 @@ import {
   todayInTashkent,
 } from './reviews.js';
 import { helpMessage, WELCOME_TEXTS } from './help.js';
+import { NEWS_TEXTS, newsPreview, newsRecipients, sendNews } from './news.js';
 import { recordReview } from './rewards.js';
 import { markStudentActive, saveBotLang } from './students.js';
 import { isTeacher } from './teachers.js';
@@ -290,6 +291,48 @@ export function createBot(token: string, { webAppUrl, botInfo, downloadFile }: B
     await markStudentActive(sql, ctx.from.id);
     const message = await firstQuestion(sql, ctx.from.id, start.lang, start.book, start.unit);
     await ctx.reply(message.text, { parse_mode: 'HTML', reply_markup: message.reply_markup });
+  });
+
+  // ---------- Новость всем ученикам (тексты — в news.ts) ----------
+
+  // /news — только учитель, после подтверждения кнопкой. Ученикам бот молчит: команды нет в меню.
+  bot.command('news', async (ctx) => {
+    if (!ctx.from || !isTeacher(ctx.from.id) || !hasDatabaseUrl()) return;
+    const sql = db();
+    const lang = await userLang(ctx.from, sql);
+    const t = NEWS_TEXTS[lang];
+    const count = await newsRecipients(sql);
+    if (count === 0) {
+      await ctx.reply(t.nobody);
+      return;
+    }
+    await ctx.reply(newsPreview(lang, count), {
+      parse_mode: 'HTML',
+      reply_markup: new InlineKeyboard().text(t.yes, `news:yes:${lang}`).row().text(t.no, `news:no:${lang}`),
+    });
+  });
+
+  bot.callbackQuery(/^news:(yes|no):(uz|ru)$/, async (ctx) => {
+    const [, answer, lang] = ctx.match as RegExpMatchArray;
+    const t = NEWS_TEXTS[lang as Lang];
+    // Если Telegram прислал нажатие повторно, ответить на него уже нельзя — это не мешает продолжить.
+    await ctx.answerCallbackQuery().catch(() => undefined);
+    if (!isTeacher(ctx.from.id) || !hasDatabaseUrl()) return;
+    if (answer === 'no') {
+      await ctx.editMessageText(t.cancelled);
+      return;
+    }
+    // Сначала убираем кнопки, чтобы не нажали второй раз.
+    await ctx.editMessageText(t.working).catch(() => undefined);
+    try {
+      const openUrl = (studentLang: Lang | null) =>
+        webAppUrl ? (studentLang ? appUrl(webAppUrl, studentLang) : webAppUrl) : null;
+      const { sent, failed } = await sendNews(db(), ctx.api, openUrl);
+      await ctx.editMessageText(t.done(sent, failed));
+    } catch (error) {
+      console.error('Ошибка рассылки новости:', error);
+      await ctx.editMessageText(t.failed);
+    }
   });
 
   // ---------- Слова: учитель загружает их Excel-файлом (проверка и сохранение — в wordUpload.ts) ----------

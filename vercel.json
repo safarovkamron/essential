@@ -3,5 +3,6 @@
   "installCommand": "npm install && npm install --prefix app",
   "buildCommand": "npm run db:migrate && npm run build --prefix app",
   "outputDirectory": "app/dist",
+  "functions": { "api/bot.ts": { "maxDuration": 60 } },
   "crons": [{ "path": "/api/cron/reminders", "schedule": "0 16 * * *" }]
 }
