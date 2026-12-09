@@ -13,6 +13,7 @@ export type BadgeId =
   | 'book'
   | 'vocab'
   | 'sniper'
+  | 'speller'
   | 'fixer'
   | 'first_review'
   | 'on_time'
@@ -28,6 +29,7 @@ export type BadgeId =
   | 'comeback'
   // секретные
   | 'marksman'
+  | 'pen_master'
   | 'fix_master'
   | 'clockwork'
   | 'professor'
@@ -51,8 +53,8 @@ export interface BadgeDef {
   repeatable?: boolean;
   /** Ступени: слова, дни подряд, номера книг. */
   tiers?: number[];
-  /** Превращение в секретный значок: после стольких раз. */
-  evolves?: { to: BadgeId; after: number };
+  /** Превращение в секретный значок: после стольких раз (у «Грамотея» — ступени 🥇). */
+  evolves?: { to: BadgeId; after: number; tier?: number };
   /** Монеты за одноразовый значок (у ступенчатых — за каждую ступень). */
   coins?: number | Record<number, number>;
 }
@@ -112,6 +114,19 @@ export const BADGES: BadgeDef[] = [
     hint: { ru: 'Выучить новый юнит без единой ошибки', uz: "Yangi unitni bitta ham xatosiz o'rganish" },
     repeatable: true,
     evolves: { to: 'marksman', after: 5 },
+  },
+  {
+    id: 'speller',
+    emoji: '✍️',
+    group: 'study',
+    name: { ru: 'Грамотей', uz: 'Savodxon' },
+    hint: {
+      ru: 'В режиме «Писать слова» написать 10, 15 или 20 слов подряд без ошибок (можно открыть до 2 букв)',
+      uz: "«So'zlarni yozish» rejimida 10, 15 yoki 20 ta so'zni ketma-ket xatosiz yozish (2 tagacha harf ochish mumkin)",
+    },
+    repeatable: true,
+    tiers: [10, 15, 20],
+    evolves: { to: 'pen_master', after: 10, tier: 20 },
   },
   {
     id: 'fixer',
@@ -238,6 +253,7 @@ export const BADGES: BadgeDef[] = [
   },
   // ---------- Секретные: в них превращаются повторяющиеся значки ----------
   secret('marksman', '🏹', { ru: 'Меткий стрелок', uz: "Aniq o'qchi" }, 20),
+  secret('pen_master', '🖋️', { ru: 'Мастер пера', uz: 'Qalam ustasi' }, 15),
   secret('fix_master', '🛠️', { ru: 'Мастер исправлений', uz: 'Tuzatish ustasi' }, 15),
   secret('clockwork', '⌚', { ru: 'Человек-часы', uz: 'Soat odam' }, 10),
   secret('professor', '🎓', { ru: 'Профессор', uz: 'Professor' }, 15),
@@ -274,7 +290,9 @@ export function badgeCoins(def: BadgeDef, tier: number | null): number {
   return (def.coins && tier !== null ? def.coins[tier] : 0) ?? 0;
 }
 
-/** Подпись ступени: «Essential 2», «500 слов», «7 дней». */
+const SPELLER_MEDALS: Record<number, string> = { 10: '🥉', 15: '🥈', 20: '🥇' };
+
+/** Подпись ступени: «Essential 2», «500 слов», «🥇 20», «7 дней». */
 export function tierLabel(id: BadgeId, tier: number, lang: Lang): string {
   switch (id) {
     case 'half_book':
@@ -282,6 +300,8 @@ export function tierLabel(id: BadgeId, tier: number, lang: Lang): string {
       return `Essential ${tier}`;
     case 'vocab':
       return lang === 'ru' ? `${tier} слов` : `${tier} ta so'z`;
+    case 'speller':
+      return `${SPELLER_MEDALS[tier] ?? ''} ${tier}`.trim();
     case 'streak':
       return lang === 'ru' ? `${tier} ${tier === 3 ? 'дня' : 'дней'}` : `${tier} kun`;
     default:

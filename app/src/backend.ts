@@ -76,6 +76,8 @@ export interface Backend {
   wordLearned(book: number, unit: number, word: string, mistakes: number): Promise<StatsUpdate | null>;
   /** «Писать слова»: слово написано правильно с первой попытки; hints — сколько букв открыто подсказкой. */
   wordWritten(book: number, unit: number, word: string, hints: number): Promise<StatsUpdate | null>;
+  /** «Писать слова»: ошибка или «Показать ответ» — для «Грамотея» (счёт слов подряд сбрасывается). */
+  wordMissed(book: number, unit: number, word: string): Promise<StatsUpdate | null>;
   /** «Писать слова»: юнит написан до конца. */
   unitWritten(book: number, unit: number): Promise<StatsUpdate | null>;
   setGoal(goal: DailyGoal): Promise<StatsUpdate | null>;
@@ -199,6 +201,8 @@ const serverBackend: Backend = {
     toStatsUpdate(await send('POST', '/api/progress', { book, unit, word, mistakes })),
   wordWritten: async (book, unit, word, hints) =>
     toStatsUpdate(await send('POST', '/api/writing', { book, unit, word, hints })),
+  wordMissed: async (book, unit, word) =>
+    toStatsUpdate(await send('POST', '/api/writing', { book, unit, word, missed: true })),
   unitWritten: async (book, unit) => toStatsUpdate(await send('POST', '/api/writing', { book, unit, finished: true })),
   setGoal: async (goal) => toStatsUpdate(await send('PATCH', '/api/me', { goal })),
   // Без повторов: если не получилось, значок сразу вернётся как был, и ученик нажмёт ещё раз.
@@ -385,6 +389,8 @@ const localBackend: Backend = {
     writeLocal('stats', JSON.stringify(stats));
     return { gain, stats: toLocalStats(stats), badges: null };
   },
+  // Значки считает только сервер.
+  wordMissed: async () => null,
   async unitWritten(book, unit) {
     const stats = readLocalStats();
     const key = progressKey(book, unit);

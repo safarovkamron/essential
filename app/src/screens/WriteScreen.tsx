@@ -22,6 +22,8 @@ interface Props {
   words: Word[];
   /** Слово написано правильно с первой попытки; hints — сколько букв открыто. Ответ — сколько опыта дали. */
   onWord: (word: string, hints: number) => Promise<number>;
+  /** Ошибка или «Показать ответ» — для «Грамотея» (счёт слов подряд сбрасывается). */
+  onMiss: (word: string) => void;
   /** Юнит написан до конца. Ответ — сколько опыта за это дали. */
   onFinish: () => Promise<number>;
   onExit: () => void;
@@ -34,8 +36,9 @@ interface Props {
  * («_ _ _ _»); кнопка «Открыть букву» — первая буква, потом последняя, потом одна случайная.
  * Чем больше букв открыто, тем меньше ⭐ за слово (writeWordXp в shared/stats.ts).
  * Ошибка или «Показать ответ» — 0 ⭐, слово вернётся один раз в конце; вторая ошибка — идём дальше.
+ * «Грамотей» — слова подряд с первой попытки и не больше 2 открытых букв; считает сервер.
  */
-export default function WriteScreen({ t, lang, unit, words, onWord, onFinish, onExit, onBusy }: Props) {
+export default function WriteScreen({ t, lang, unit, words, onWord, onMiss, onFinish, onExit, onBusy }: Props) {
   const [queue, setQueue] = useState(() => firstWriteTasks(words));
   /** Сколько слов написано правильно с первой попытки. */
   const [right, setRight] = useState(0);
@@ -58,6 +61,7 @@ export default function WriteScreen({ t, lang, unit, words, onWord, onFinish, on
 
   const checked = (correct: boolean, hints: number) => {
     const task = queue[0];
+    if (!correct) onMiss(task.word.en);
     if (!correct || task.retry) return;
     setRight((n) => n + 1);
     void onWord(task.word.en, hints).then((gained) => setXp((sum) => sum + gained));

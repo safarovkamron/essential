@@ -9,7 +9,7 @@ import {
   type Gain,
   type StudentStats,
 } from '../shared/stats.js';
-import { checkBadges, type BadgeEvent } from './badges.js';
+import { checkBadges, SPELLER_MAX_HINTS, type BadgeEvent } from './badges.js';
 import type { Sql } from './db.js';
 import { countRewards, give, hasReward, totalXp, type Id, type Query, type Tx } from './ledger.js';
 import type { ReviewResult } from './reviews.js';
@@ -296,7 +296,23 @@ export async function recordWordWritten(
       `;
       if (recent.count < WRITE_SPEED_MAX_WORDS) await give(tx, studentId, key, today, now, xp, 0);
     }
-    return { learning: true };
+    return { learning: true, written: { perfect: hints <= SPELLER_MAX_HINTS } };
+  });
+}
+
+/**
+ * Режим «Писать слова»: слово не написано — ошибка или «Показать ответ». Опыта нет;
+ * счёт «Грамотея» начинается заново.
+ */
+export async function recordWordMissed(
+  sql: Sql,
+  studentId: Id,
+  { inUnit }: { inUnit: boolean },
+  now = new Date(),
+) {
+  return withGain(sql, studentId, now, async (): Promise<Happened | void> => {
+    if (!inUnit) return;
+    return { learning: false, written: { perfect: false } };
   });
 }
 

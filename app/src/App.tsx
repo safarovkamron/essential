@@ -188,6 +188,11 @@ export default function App() {
     return update?.gain.xp ?? 0;
   };
 
+  /** «Писать слова»: ошибка или «Показать ответ» — сбрасывает счёт «Грамотея». */
+  const missWord = (book: number, unit: number, word: string) => {
+    void backend.wordMissed(book, unit, word).then(applyUpdate);
+  };
+
   /** «Писать слова»: юнит написан до конца. Ответ — сколько опыта дали. */
   const writeUnit = async (book: number, unit: number) => {
     const key = progressKey(book, unit);
@@ -358,6 +363,7 @@ export default function App() {
             unit={unit}
             words={lessonWords}
             onWord={(word, hints) => writeWord(book, unit, word, hints)}
+            onMiss={(word) => missWord(book, unit, word)}
             onFinish={() => writeUnit(book, unit)}
             onExit={() => setScreen({ name: 'writeUnits', book })}
             onBusy={setLessonBusy}

@@ -21,6 +21,8 @@ export const STEADY_DAYS = 5;
 /** «Смелый»: сильная цель столько раз. Сильную цель видно по бонусу +20 ⭐. */
 export const BRAVE_GOALS = 5;
 const STRONG_GOAL_BONUS = 20;
+/** «Грамотей»: слово засчитывается, если открыто не больше стольких букв подсказкой. */
+export const SPELLER_MAX_HINTS = 2;
 /** «Молния»: столько новых юнитов за день. */
 export const LIGHTNING_UNITS = 3;
 /** «Возвращение»: перерыв не меньше стольких дней. */
@@ -59,6 +61,11 @@ export interface BadgeEvent {
     /** Юнит закрыт сейчас впервые. */
     closed: boolean;
   };
+  /**
+   * «Писать слова»: слово написано (perfect — правильно с первой попытки и открыто не больше 2 букв)
+   * или не написано (ошибка, «Показать ответ», 3 подсказки — perfect: false).
+   */
+  written?: { perfect: boolean };
   /** Цель дня выполнена именно сейчас. */
   goalMet: boolean;
   streak: Streak;
@@ -88,7 +95,7 @@ class Awards {
     this.earned.push({ id, tier, count });
 
     const evolves = def.evolves;
-    if (evolves && count >= evolves.after) {
+    if (evolves && (evolves.tier ?? null) === tier && count >= evolves.after) {
       const to = badgeDef(evolves.to);
       if (await give(this.tx, this.studentId, badgeKey(to.id), this.today, this.now, 0, badgeCoins(to, null))) {
         this.earned.push({ id: to.id, tier: null, count: 1, from: id });
@@ -100,12 +107,28 @@ class Awards {
 /** Проверяет значки после действия ученика. Возвращает новые. */
 export async function checkBadges(tx: Tx, studentId: Id, event: BadgeEvent, today: string, now: Date) {
   const awards = new Awards(tx, studentId, today, now);
-  const { word, review } = event;
+  const { word, review, written } = event;
 
   if (word?.newWord) {
     const words = await countRewards(tx, studentId, 'word:');
     if (words >= 5) await awards.award('first_step');
     for (const tier of badgeDef('vocab').tiers!) if (words >= tier) await awards.award('vocab', tier);
+  }
+
+  if (written) {
+    // «Грамотей»: слова подряд, написанные в «Писать слова» без ошибок (можно открыть до 2 букв).
+    // 10, 15 и 20 подряд — ступени; после 20 считаем заново.
+    const [row] = await tx<{ n: number }[]>`
+      update students set typing_streak = case when ${written.perfect}::boolean then typing_streak + 1 else 0 end
+      where telegram_id = ${studentId}
+      returning typing_streak as n
+    `;
+    const tiers = badgeDef('speller').tiers!;
+    if (tiers.includes(row.n)) {
+      const times = await countRewards(tx, studentId, badgeKey('speller', row.n));
+      await awards.award('speller', row.n, String(times + 1));
+    }
+    if (row.n >= Math.max(...tiers)) await tx`update students set typing_streak = 0 where telegram_id = ${studentId}`;
   }
 
   if (word?.unitFirstTime) {
